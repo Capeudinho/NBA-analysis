@@ -19,8 +19,8 @@ from sklearn.cluster import DBSCAN
 from sklearn.decomposition import PCA
 from sklearn.neighbors import LocalOutlierFactor, NearestNeighbors
 
-from . import config
-from .data import numeric_quality_columns, team_data
+from ... import config
+from ...data import numeric_quality_columns, team_data
 
 UNIVARIATE_METHODS = {
     "zscore": "Z-score (|z| > 3)",

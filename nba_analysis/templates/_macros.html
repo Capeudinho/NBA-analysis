@@ -1,6 +1,6 @@
 {% macro page_header(number, title, lead) -%}
   <header class="page-header">
-    <p class="eyebrow">Seção {{ number }}</p>
+    <p class="eyebrow">{% if current_project %}{{ current_project.label }} · {{ current_project.title }} · {% endif %}Seção {{ number }}</p>
     <h1>{{ title }}</h1>
     {% if lead %}<p class="lead">{{ lead|safe }}</p>{% endif %}
   </header>
@@ -47,4 +47,12 @@
 
 {% macro submit_fallback() -%}
   <noscript><button type="submit" class="button">Atualizar</button></noscript>
+{%- endmacro %}
+
+{% macro hidden_params(exclude=()) -%}
+  {% for key, value in request.args.items() %}{% if key not in exclude %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}{% endfor %}
+{%- endmacro %}
+
+{% macro options(choices, selected) -%}
+  {% for value, label in choices %}<option value="{{ value }}" {{ 'selected' if value|string == selected|string }}>{{ label }}</option>{% endfor %}
 {%- endmacro %}

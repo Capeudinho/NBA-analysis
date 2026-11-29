@@ -17,8 +17,8 @@ import numpy as np
 import pandas as pd
 from scipy import stats as sps
 
-from . import config
-from .data import get_dataset, load_raw
+from ... import config
+from ...data import get_dataset, load_raw
 
 MECHANISMS = {
     "MCAR": "MCAR — ausência completamente aleatória",

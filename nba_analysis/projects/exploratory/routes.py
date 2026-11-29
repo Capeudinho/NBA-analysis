@@ -1,49 +1,14 @@
-"""HTTP routes. Each page corresponds to a section of the assignment."""
+"""Project 1 routes (exploratory analysis). Each page matches an item of the assignment."""
 
-from functools import lru_cache
+from flask import Blueprint, render_template, request
 
-import plotly
-from flask import Blueprint, Response, jsonify, render_template, request
+from ... import config, data, stats
+from ...dictionary import COLUMNS, DERIVED_COLUMNS, DROP, KEEP, TARGET, label_for
+from ...formatting import date as format_date
+from ...plotting import to_json
+from . import charts, missing, narrative, outliers, quality
 
-from . import charts, config, data, missing, narrative, outliers, quality, stats
-from .dictionary import COLUMNS, DERIVED_COLUMNS, DROP, KEEP, TARGET, label_for
-from .formatting import date as format_date
-
-bp = Blueprint("main", __name__)
-
-NAV = [
-    ("Introdução", [("main.index", "0", "Visão geral")]),
-    (
-        "Base de dados",
-        [
-            ("main.dataset", "1", "Estrutura e tratamento"),
-            ("main.dictionary", "2", "Dicionário de dados"),
-        ],
-    ),
-    (
-        "Qualidade dos dados",
-        [
-            ("main.special", "3.1", "Valores especiais e consistência"),
-            ("main.missing_values", "3.2", "Valores ausentes"),
-            ("main.outliers_page", "3.3", "Outliers e inconsistências"),
-        ],
-    ),
-    (
-        "Estatística descritiva",
-        [
-            ("main.descriptive", "4.1", "Medidas, boxplot e barras"),
-            ("main.skewness", "4.2", "Assimetria"),
-            ("main.cv", "4.3", "Coeficiente de variação"),
-            ("main.iqr", "4.4", "Intervalo interquartil"),
-        ],
-    ),
-    ("Conclusões", [("main.synthesis", "5", "Síntese e interpretação")]),
-]
-
-
-@bp.app_context_processor
-def inject_nav():
-    return {"NAV": NAV}
+bp = Blueprint("exploratory", __name__, url_prefix="/projeto-1")
 
 
 def _choice(name, options, default):
@@ -57,43 +22,6 @@ def _team_choice(default="both"):
 
 def _selected_teams(team):
     return config.TEAM_CODES if team == "both" else [team]
-
-
-# ----------------------------------------------------------------------------
-# Static asset: plotly.js bundled with the Python package (works offline)
-# ----------------------------------------------------------------------------
-
-@lru_cache(maxsize=1)
-def _plotly_js():
-    return plotly.offline.get_plotlyjs()
-
-
-@bp.route("/vendor/plotly.min.js")
-def plotly_js():
-    response = Response(_plotly_js(), mimetype="application/javascript")
-    response.headers["Cache-Control"] = "public, max-age=604800"
-    return response
-
-
-@bp.route("/saude")
-def health():
-    """Health check: confirms the app booted and the dataset loaded correctly.
-
-    Useful for uptime monitors (ex.: UptimeRobot) that keep a free Render
-    instance awake, and to verify quickly after a deploy that the CSV was
-    found and treated without errors, without having to open a full page.
-    """
-    try:
-        df = data.get_dataset()
-        payload = {
-            "status": "ok",
-            "linhas": int(df.shape[0]),
-            "colunas": int(df.shape[1]),
-            "times_do_grupo": config.TEAM_CODES,
-        }
-        return jsonify(payload), 200
-    except Exception as exc:  # pragma: no cover - defensive: surface the failure instead of a bare 500
-        return jsonify({"status": "erro", "detalhe": str(exc)}), 500
 
 
 # ----------------------------------------------------------------------------
@@ -119,11 +47,10 @@ def _overview_numbers():
 
 
 @bp.route("/")
-def index():
+def overview():
     summary = stats.team_variable_summary()
     return render_template(
-        "index.html",
-        page="main.index",
+        "exploratory/overview.html",
         overview=_overview_numbers(),
         summary=summary,
     )
@@ -155,8 +82,7 @@ def dataset():
     ml = data.ml_ready(df)
     semantic_counts = data.semantic_type_counts()
     return render_template(
-        "dataset.html",
-        page="main.dataset",
+        "exploratory/dataset.html",
         overview=_overview_numbers(),
         log=log,
         type_rows=type_rows,
@@ -173,7 +99,7 @@ def dataset():
         dropped=[c for c in COLUMNS if c["ml"] == DROP],
         kept=[c for c in COLUMNS + DERIVED_COLUMNS if c["ml"] == KEEP],
         target=[c for c in COLUMNS if c["ml"] == TARGET],
-        month_chart=charts.to_json(charts.games_per_month(df)),
+        month_chart=to_json(charts.games_per_month(df)),
         home_counts=df["is_home"].value_counts().to_dict(),
         b2b=int(df["is_back_to_back"].sum()),
         overtime=df["overtime_periods"].value_counts().sort_index().to_dict(),
@@ -184,8 +110,7 @@ def dataset():
 def dictionary():
     raw = data.load_raw()
     return render_template(
-        "dictionary.html",
-        page="main.dictionary",
+        "exploratory/dictionary.html",
         columns=COLUMNS,
         derived=DERIVED_COLUMNS,
         examples=raw.iloc[0].to_dict(),
@@ -197,8 +122,7 @@ def special():
     rows, duplicates = quality.special_values()
     rules = quality.consistency_rules()
     return render_template(
-        "special.html",
-        page="main.special",
+        "exploratory/special.html",
         rows=rows,
         duplicates=duplicates,
         rules=rules,
@@ -231,8 +155,7 @@ def missing_values():
     logistic = sim["fairclough"]["models"][0]
     significant_predictors = [term["name"] for term in logistic["terms"] if term["p_value"] <= alpha]
     return render_template(
-        "missing.html",
-        page="main.missing_values",
+        "exploratory/missing.html",
         rows=rows,
         patterns=patterns,
         total_missing=sum(r["missing"] for r in rows),
@@ -246,7 +169,7 @@ def missing_values():
         rate=rate,
         seed=seed,
         sim=sim,
-        sim_chart=charts.to_json(charts.missing_simulation_chart(sim, target, driver, mechanism)),
+        sim_chart=to_json(charts.missing_simulation_chart(sim, target, driver, mechanism)),
         alpha=alpha,
         rejected=[name for name, value in verdicts.items() if value],
         not_rejected=[name for name, value in verdicts.items() if not value],
@@ -275,8 +198,7 @@ def outliers_page():
     meta = next((c for c in COLUMNS if c["new"] == column), {"label": column, "unit": ""})
     totals = {key: sum(row[key] for row in table) for key in outliers.UNIVARIATE_METHODS}
     return render_template(
-        "outliers.html",
-        page="main.outliers_page",
+        "exploratory/outliers.html",
         scope=scope,
         scope_options={config.LEAGUE_CODE: config.LEAGUE_LABEL, **{t: config.TEAMS[t]["name"] for t in config.TEAM_CODES}},
         k=k,
@@ -290,12 +212,12 @@ def outliers_page():
         flagged=flagged.head(40),
         n_flagged=len(flagged),
         info=info,
-        strip_chart=charts.to_json(charts.univariate_outlier_strip(detail, column, meta["label"], meta["unit"])),
+        strip_chart=to_json(charts.univariate_outlier_strip(detail, column, meta["label"], meta["unit"])),
         multi=multi,
         flagged_multi=flagged_multi.head(30),
         n_flagged_multi=len(flagged_multi),
-        pca_chart=charts.to_json(charts.pca_scatter(games, multi["explained_variance"])),
-        kdist_chart=charts.to_json(
+        pca_chart=to_json(charts.pca_scatter(games, multi["explained_variance"])),
+        kdist_chart=to_json(
             charts.k_distance_plot(
                 multi["results"]["dbscan"]["k_distances"],
                 multi["results"]["dbscan"]["eps"],
@@ -322,8 +244,7 @@ def descriptive():
     bars = charts.bar_zscores(zscores, reference) if scale == "z" else charts.bar_means_small_multiples(summary, reference)
     outlier_lists = {t: stats.outlier_games(data.team_data(t), variable) for t in teams}
     return render_template(
-        "descriptive.html",
-        page="main.descriptive",
+        "exploratory/descriptive.html",
         variable=variable,
         team=team,
         teams=teams,
@@ -331,8 +252,8 @@ def descriptive():
         summary=summary,
         reference=reference,
         zscores=zscores,
-        box_chart=charts.to_json(box),
-        bar_chart=charts.to_json(bars),
+        box_chart=to_json(box),
+        bar_chart=to_json(bars),
         outlier_lists=outlier_lists,
         texts=narrative.descriptive_variable(variable, summary, reference),
         z_texts=narrative.zscore_explanation(zscores),
@@ -346,7 +267,7 @@ def skewness():
     teams = _selected_teams(team)
     summary = stats.team_variable_summary()
     histograms = {
-        t: charts.to_json(
+        t: to_json(
             charts.histogram_kde(
                 variable, t, data.team_data(t)[variable], summary[variable][t]["describe"], summary[variable][t]["skew"]
             )
@@ -354,14 +275,13 @@ def skewness():
         for t in teams
     }
     return render_template(
-        "skewness.html",
-        page="main.skewness",
+        "exploratory/skewness.html",
         variable=variable,
         team=team,
         teams=teams,
         summary=summary,
         histograms=histograms,
-        bars_chart=charts.to_json(charts.skewness_bars(summary)),
+        bars_chart=to_json(charts.skewness_bars(summary)),
         variable_texts=narrative.skewness_variable(variable, summary),
         overview_texts=narrative.skewness_overview(summary),
     )
@@ -372,11 +292,10 @@ def cv():
     variable = _choice("variable", config.VARIABLE_KEYS, "blocks")
     summary = stats.team_variable_summary()
     return render_template(
-        "cv.html",
-        page="main.cv",
+        "exploratory/cv.html",
         variable=variable,
         summary=summary,
-        chart=charts.to_json(charts.cv_bars(summary)),
+        chart=to_json(charts.cv_bars(summary)),
         variable_texts=narrative.cv_variable(variable, summary),
         overview_texts=narrative.cv_overview(summary),
         classify=stats.classify_cv,
@@ -388,12 +307,11 @@ def iqr():
     variable = _choice("variable", config.VARIABLE_KEYS, "assists")
     summary = stats.team_variable_summary()
     return render_template(
-        "iqr.html",
-        page="main.iqr",
+        "exploratory/iqr.html",
         variable=variable,
         summary=summary,
-        dispersion_chart=charts.to_json(charts.dispersion_comparison(variable, summary)),
-        ratio_chart=charts.to_json(charts.iqr_ratio_bars(summary)),
+        dispersion_chart=to_json(charts.dispersion_comparison(variable, summary)),
+        ratio_chart=to_json(charts.iqr_ratio_bars(summary)),
         variable_texts=narrative.iqr_variable(variable, summary),
         overview_texts=narrative.iqr_overview(summary),
     )
@@ -413,11 +331,10 @@ def synthesis():
         )
     }
     return render_template(
-        "synthesis.html",
-        page="main.synthesis",
+        "exploratory/synthesis.html",
         summary=summary,
         reference=reference,
         zscores=zscores,
         texts=narrative.synthesis(summary, reference, zscores, quality_summary, outlier_summary),
-        z_chart=charts.to_json(charts.bar_zscores(zscores, reference)),
+        z_chart=to_json(charts.bar_zscores(zscores, reference)),
     )

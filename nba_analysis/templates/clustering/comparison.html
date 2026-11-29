@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block content %}
+{{ m.page_header(page_number, page_title, page_lead) }}
+
+<form class="controls" method="get">
+  {% if dataset_choices %}
+    <label>Unidade de análise<select name="dataset">{{ m.options(dataset_choices, dataset_key) }}</select></label>
+  {% endif %}
+  <label>K para a comparação lado a lado<select name="k">{{ m.options(k_choices, k) }}</select></label>
+  <label>Variáveis do agrupamento<select name="features">{{ m.options(feature_choices, features) }}</select></label>
+  {{ m.submit_fallback() }}
+  {% if dataset_key == 'league_games' %}<p class="hint">Com 2.238 jogos, o primeiro cálculo de cada configuração pode levar alguns segundos.</p>{% endif %}
+  <p class="hint">{{ dataset.label }} · {{ comparison.results.kmeans.n|int }} {{ dataset.unit_plural }}</p>
+</form>
+
+<section class="section">
+  <div class="section-head"><h2>Quadro de decisão no mesmo K = {{ k }}</h2><span class="section-tag">Cinco algoritmos</span></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Algoritmo</th><th class="num">Clusters</th><th class="num">Ruído</th><th class="num">Silhouette</th><th>Leitura</th>
+        <th class="num">Davies-Bouldin</th><th class="num">Calinski-Harabasz</th><th>Tamanhos</th><th class="num">Menor cluster</th><th class="num">ARI × K-Means</th></tr></thead>
+      <tbody>
+        {% for row in comparison.rows %}
+          <tr class="{{ 'highlight' if row.algorithm == best_algorithm }}">
+            <td><strong>{{ row.label }}</strong><br><span class="table-note">{{ algorithms[row.algorithm].family }}</span></td>
+            <td class="num">{{ row.n_clusters }}</td><td class="num">{{ row.noise_share|pct(1) }}</td>
+            <td class="num">{{ row.silhouette|num(3) }}</td><td>{{ silhouette_level(row.silhouette) }}</td>
+            <td class="num">{{ row.davies_bouldin|num }}</td><td class="num">{{ row.calinski_harabasz|num }}</td>
+            <td>{{ row.sizes|join(' / ') }}</td><td class="num">{{ row.min_share|pct(1) }}</td><td class="num">{{ row.ari_kmeans|num }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="table-note">{{ notes }} DBSCAN usa os parâmetros automáticos (não recebe K).</p>
+  {% if multiples %}{{ m.chart("chart-multiples", multiples, size="xwide") }}{% endif %}
+  {{ m.chart("chart-metrics", metrics) }}
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Silhouette para K = 2, 3 e 4 em todos os algoritmos</h2><span class="section-tag">Ranking</span></div>
+  <div class="grid-2">
+    {{ m.chart("chart-heatmap", heatmap, size="compact") }}
+    {{ m.chart("chart-ari", ari, "Calculado no K escolhido acima.", size="compact") }}
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <caption>Todas as combinações algoritmo × K, da melhor para a pior</caption>
+      <thead><tr><th class="num">#</th><th>Algoritmo</th><th class="num">K</th><th class="num">Silhouette</th><th class="num">Menor cluster</th><th class="num">Ruído</th><th>Observação</th></tr></thead>
+      <tbody>
+        {% for row in ranking %}
+          <tr class="{{ 'highlight' if loop.first and not row.degenerate }}">
+            <td class="num">{{ loop.index }}</td><td>{{ row.label }}</td><td class="num">{{ row.k }}</td><td class="num">{{ row.silhouette|num(3) }}</td>
+            <td class="num">{{ row.smallest_share|pct(1) }}</td><td class="num">{{ row.noise_share|pct(1) }}</td>
+            <td>{% if row.degenerate %}<span class="badge badge-warn">Não comparável</span> {{ row.reason }}{% else %}<span class="badge badge-ok">Válida</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="interpretation">
+    <h3>Conclusão para tomada de decisão</h3>
+    {{ m.paragraphs(conclusion) }}
+  </div>
+</section>
+{% endblock %}

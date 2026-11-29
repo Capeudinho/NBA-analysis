@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Visão geral{% endblock %}
+{% block content %}
+{{ m.page_header("0", "Clustering: da exploração descritiva à descoberta de padrões",
+   "O objetivo deste projeto é sair da descrição variável a variável (Projeto 1) e agrupar jogos e equipes com perfis
+   estatísticos semelhantes, usando cinco algoritmos de clustering sobre as mesmas sete estatísticas.") }}
+
+<section class="section">
+  <div class="section-head"><h2>Perguntas que o projeto responde</h2><span class="section-tag">Respondidas na seção 4</span></div>
+  <ol class="questions">
+    <li>Quais equipes possuem perfis estatísticos semelhantes?</li>
+    <li>Existem grupos de equipes ofensivamente semelhantes?</li>
+    <li>Um time com muitos pontos também possui alto volume de assistências?</li>
+    <li>Quais equipes se destacam em rebotes, mas não necessariamente em pontuação?</li>
+    <li>É possível identificar grupos de equipes equilibradas, ofensivas, defensivas ou com características atípicas?</li>
+    <li>Os agrupamentos encontrados pelos algoritmos realmente fazem sentido no contexto do basquete?</li>
+  </ol>
+  <p><a class="button" href="{{ url_for('clustering.answers') }}">Ver as respostas →</a></p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Como o projeto está organizado</h2><span class="section-tag">Partes do enunciado</span></div>
+  <div class="cards">
+    <div class="card">
+      <h3>Parte 1 · K-Means</h3>
+      <p>K-Means nos {{ sizes.group_games }} jogos de Knicks e Suns, com K escolhido pelo usuário (2 a 6), cards e destaques de
+        cada cluster, os sete tipos de gráfico, justificativa dos parâmetros, silhouette por K e a teoria do algoritmo.</p>
+      <a class="more" href="{{ url_for('clustering.kmeans') }}">Abrir 1.1 →</a>
+    </div>
+    <div class="card">
+      <h3>Parte 2 · Outros algoritmos</h3>
+      <p>Tudo da Parte 1 com agrupamento hierárquico, DBSCAN, GMM e clustering espectral; quadro comparativo dos cinco
+        algoritmos para tomada de decisão; teoria e matemática de cada um.</p>
+      <a class="more" href="{{ url_for('clustering.algorithms') }}">Abrir 2.1 →</a>
+    </div>
+    <div class="card">
+      <h3>Parte 3 · Todos os times</h3>
+      <p>Mudança de estratégia: toda a base com foco nas equipes. Cada um dos {{ sizes.league_teams }} times vira um ponto
+        (perfil médio), com a alternativa de agrupar os {{ sizes.league_games|int }} jogos da liga e analisar a composição por time.</p>
+      <a class="more" href="{{ url_for('clustering.league') }}">Abrir 3.1 →</a>
+    </div>
+    <div class="card">
+      <h3>4 · Respostas e síntese</h3>
+      <p>Respostas às seis perguntas, validação dos clusters no contexto do basquete e a configuração recomendada.</p>
+      <a class="more" href="{{ url_for('clustering.answers') }}">Abrir 4 →</a>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Conjuntos de dados agrupados</h2><span class="section-tag">Unidades de análise</span></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Conjunto</th><th>Usado em</th><th class="num">Observações</th><th>O que é cada observação</th></tr></thead>
+      <tbody>
+        <tr><td><strong>{{ datasets.group_games.label }}</strong></td><td>Partes 1 e 2</td><td class="num">{{ sizes.group_games }}</td><td>{{ datasets.group_games.description }}</td></tr>
+        <tr><td><strong>{{ datasets.league_teams.label }}</strong></td><td>Parte 3 (padrão)</td><td class="num">{{ sizes.league_teams }}</td><td>{{ datasets.league_teams.description }}</td></tr>
+        <tr><td><strong>{{ datasets.league_games.label }}</strong></td><td>Parte 3 (alternativa)</td><td class="num">{{ sizes.league_games|int }}</td><td>{{ datasets.league_games.description }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Na Parte 3, agrupar os <em>times</em> responde diretamente às perguntas sobre equipes (quais são parecidas, quais são
+    ofensivas). A visão por jogos da liga é mantida como complemento: ela mostra em que tipos de jogo cada time passa mais tempo.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Preparação dos dados: padronização</h2><span class="section-tag">Decisão metodológica</span></div>
+  <p>Todos os algoritmos usam distâncias (ou densidades) no espaço das variáveis. Como as escalas são muito diferentes, cada
+    variável é transformada em z-score antes do agrupamento:</p>
+  <div class="formula">z = (x − média) / desvio padrão &nbsp;&nbsp;(desvio populacional, convenção do StandardScaler)</div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Variável</th><th class="num">Média (jogos do grupo)</th><th class="num">Desvio (jogos do grupo)</th><th class="num">Média (times)</th><th class="num">Desvio (times)</th><th>Unidade</th></tr></thead>
+      <tbody>
+        {% for row in stats_rows %}
+          <tr><td>{{ VARIABLES[row.variable].label }} ({{ VARIABLES[row.variable].abbr }})</td>
+            <td class="num">{{ row.group_games[0]|num }}</td><td class="num">{{ row.group_games[1]|num }}</td>
+            <td class="num">{{ row.league_teams[0]|num }}</td><td class="num">{{ row.league_teams[1]|num }}</td>
+            <td>{{ VARIABLES[row.variable].unit }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p>Sem padronizar, uma diferença de 10 pontos pesaria tanto quanto 10 tocos — e 10 tocos é uma diferença enorme, enquanto
+    10 pontos é comum. Depois do z-score, cada variável contribui na proporção da sua própria variabilidade. As médias dos
+    times variam muito menos que os jogos (o desvio entre times fica entre 1/4 e 2/5 do desvio entre jogos), por isso cada
+    conjunto é padronizado separadamente.</p>
+  {{ m.chart("chart-corr", corr_chart, "Pontos, assistências e cestas de 3 andam juntos: em conjunto, formam o 'eixo ofensivo' que domina os agrupamentos.") }}
+  <h3>Conjuntos de variáveis</h3>
+  <ul class="tight">
+    {% for key, item in feature_sets.items() %}<li><strong>{{ item.label }}</strong>{% if key == 'all' %} — padrão em todas as páginas.{% elif key == 'offense' %} — responde à pergunta sobre equipes ofensivamente semelhantes.{% else %} — isola o perfil defensivo/físico.{% endif %}</li>{% endfor %}
+  </ul>
+  <h3>Convenções comuns a todos os algoritmos</h3>
+  <ul class="tight">
+    <li>Clusters numerados pela média de pontos (Cluster 1 = maior pontuação), para comparar K e algoritmos.</li>
+    <li>random_state = 42 sempre que há aleatoriedade (reprodutibilidade).</li>
+    <li>Validação interna: silhouette (principal), Davies-Bouldin e Calinski-Harabasz; validação externa: percentual de vitórias por cluster (o resultado não entra no agrupamento).</li>
+    <li>Os nomes dos clusters ("ofensivo", "equilibrado"…) são gerados pelos desvios do centroide em relação à média geral (limiares de 0,3 e 0,5 desvio-padrão).</li>
+  </ul>
+</section>
+{% endblock %}

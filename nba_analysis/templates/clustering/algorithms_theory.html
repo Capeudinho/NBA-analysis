@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Teoria dos algoritmos{% endblock %}
+{% block content %}
+{{ m.page_header("2.3", "Teoria dos cinco algoritmos",
+   "O básico e a matemática de K-Means, agrupamento hierárquico, DBSCAN, Gaussian Mixture Model e clustering espectral,
+   e das métricas usadas para compará-los.") }}
+
+<section class="section">
+  <div class="section-head"><h2>Visão comparativa</h2><span class="section-tag">Resumo</span></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Algoritmo</th><th>Família</th><th>Precisa de K?</th><th>Forma dos grupos</th><th>Ruído / outliers</th><th>Atribuição</th><th>Custo (n observações)</th></tr></thead>
+      <tbody>
+        <tr><td><strong>K-Means</strong></td><td>Particional (centroides)</td><td>Sim</td><td>Esféricos, tamanhos parecidos</td><td>Sensível (puxam os centroides)</td><td>Rígida</td><td>O(n·K·p·iterações)</td></tr>
+        <tr><td><strong>Hierárquico</strong></td><td>Aglomerativo</td><td>Não para construir; sim para cortar</td><td>Depende da ligação</td><td>Ligação simples é sensível</td><td>Rígida</td><td>O(n²) memória, O(n² log n) tempo</td></tr>
+        <tr><td><strong>DBSCAN</strong></td><td>Densidade</td><td>Não (emergente)</td><td>Qualquer forma</td><td>Identifica explicitamente</td><td>Rígida + ruído</td><td>O(n log n) com índice espacial</td></tr>
+        <tr><td><strong>GMM</strong></td><td>Probabilístico</td><td>Sim (componentes)</td><td>Elipsoides</td><td>Sensível</td><td>Suave (probabilidades)</td><td>O(n·K·p²) por iteração do EM</td></tr>
+        <tr><td><strong>Espectral</strong></td><td>Grafos</td><td>Sim</td><td>Qualquer forma conexa</td><td>Moderado</td><td>Rígida</td><td>O(n³) autovetores (menos com grafo esparso)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>K-Means</h2><span class="section-tag">Revisão</span></div>
+  <p>Minimiza a soma dos quadrados intra-cluster alternando atribuição ao centroide mais próximo e recálculo dos centroides:</p>
+  <div class="formula">min<sub>C, μ</sub> J = Σ<sub>k</sub> Σ<sub>x<sub>i</sub> ∈ C<sub>k</sub></sub> ‖x<sub>i</sub> − μ<sub>k</sub>‖², &nbsp; μ<sub>k</sub> = média de C<sub>k</sub></div>
+  <p>Detalhes, exemplo numérico e animação na <a href="{{ url_for('clustering.kmeans_theory') }}">seção 1.2</a>.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Agrupamento hierárquico (aglomerativo)</h2><span class="section-tag">Dendrograma</span></div>
+  <p><strong>Ideia:</strong> começa com cada observação em seu próprio grupo e, a cada passo, funde os dois grupos mais próximos,
+    até sobrar um só. O histórico de fusões forma uma árvore (dendrograma); cortá-la numa altura gera K grupos. Não há
+    inicialização aleatória: o resultado é determinístico.</p>
+  <p><strong>Distância entre grupos (ligação)</strong> — o que muda de um método para outro:</p>
+  <div class="formula">Simples: d(A, B) = min<sub>a∈A, b∈B</sub> ‖a − b‖ &nbsp;·&nbsp; Completa: max<sub>a∈A, b∈B</sub> ‖a − b‖ &nbsp;·&nbsp; Média: (1/|A||B|) Σ<sub>a∈A</sub> Σ<sub>b∈B</sub> ‖a − b‖</div>
+  <div class="formula">Ward: Δ(A, B) = (|A|·|B| / (|A| + |B|)) · ‖μ<sub>A</sub> − μ<sub>B</sub>‖² &nbsp;(aumento da soma dos quadrados intra-cluster ao fundir A e B)</div>
+  <p>Ward funde, a cada passo, o par que menos aumenta a variância interna — o mesmo objetivo do K-Means, por isso é o padrão do
+    projeto. A ligação simples sofre "efeito corrente" (encadeia pontos e cria um grupo gigante); a completa favorece grupos
+    compactos de diâmetro parecido.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>DBSCAN</h2><span class="section-tag">Density-Based Spatial Clustering of Applications with Noise</span></div>
+  <p><strong>Ideia:</strong> um cluster é uma região densa de pontos, separada de outras por regiões vazias. Dois parâmetros:
+    o raio <em>eps</em> e o mínimo de pontos <em>minPts</em> (min_samples).</p>
+  <div class="formula">N<sub>eps</sub>(p) = { q : ‖p − q‖ ≤ eps } &nbsp;·&nbsp; p é <strong>núcleo</strong> se |N<sub>eps</sub>(p)| ≥ minPts</div>
+  <ul class="tight">
+    <li><strong>Núcleo:</strong> tem pelo menos minPts pontos (incluindo ele) a distância ≤ eps.</li>
+    <li><strong>Borda:</strong> não é núcleo, mas está na vizinhança de um núcleo.</li>
+    <li><strong>Ruído:</strong> nem núcleo nem borda — rotulado −1 (outlier).</li>
+    <li><strong>Densamente alcançável:</strong> q é alcançável a partir de p se existe uma cadeia de núcleos p = p<sub>1</sub>, …, p<sub>m</sub> = q com
+      p<sub>i+1</sub> ∈ N<sub>eps</sub>(p<sub>i</sub>). Um cluster é um conjunto máximo de pontos conectados por densidade.</li>
+  </ul>
+  <p><strong>Vantagens:</strong> não pede K, encontra grupos de qualquer forma e separa ruído. <strong>Limitações:</strong> um único eps
+    para toda a base falha quando as densidades variam, e em alta dimensão as distâncias ficam parecidas entre si. Escolha do eps:
+    gráfico k-distância (distância de cada ponto ao seu minPts-ésimo vizinho, ordenada) e o "joelho" da curva.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Gaussian Mixture Model (GMM)</h2><span class="section-tag">Modelo probabilístico</span></div>
+  <p><strong>Ideia:</strong> os dados vêm de uma mistura de K distribuições normais multivariadas; cada cluster é uma componente com
+    peso π<sub>k</sub>, média μ<sub>k</sub> e covariância Σ<sub>k</sub>:</p>
+  <div class="formula">p(x) = Σ<sub>k=1..K</sub> π<sub>k</sub> · 𝒩(x | μ<sub>k</sub>, Σ<sub>k</sub>), &nbsp; Σ π<sub>k</sub> = 1</div>
+  <p><strong>Algoritmo EM</strong> (Expectation-Maximization), repetido até a log-verossimilhança estabilizar:</p>
+  <div class="formula">Passo E: γ<sub>ik</sub> = π<sub>k</sub> 𝒩(x<sub>i</sub> | μ<sub>k</sub>, Σ<sub>k</sub>) / Σ<sub>j</sub> π<sub>j</sub> 𝒩(x<sub>i</sub> | μ<sub>j</sub>, Σ<sub>j</sub>)</div>
+  <div class="formula">Passo M: N<sub>k</sub> = Σ<sub>i</sub> γ<sub>ik</sub>, &nbsp; π<sub>k</sub> = N<sub>k</sub>/n, &nbsp; μ<sub>k</sub> = (1/N<sub>k</sub>) Σ<sub>i</sub> γ<sub>ik</sub> x<sub>i</sub>, &nbsp; Σ<sub>k</sub> = (1/N<sub>k</sub>) Σ<sub>i</sub> γ<sub>ik</sub> (x<sub>i</sub> − μ<sub>k</sub>)(x<sub>i</sub> − μ<sub>k</sub>)ᵀ</div>
+  <p>γ<sub>ik</sub> é a <strong>responsabilidade</strong>: a probabilidade de a observação i pertencer ao cluster k (atribuição suave). O K-Means é
+    um caso-limite do GMM com covariâncias esféricas iguais e atribuição rígida. Para escolher K usa-se o BIC, que penaliza
+    a complexidade: BIC = −2·ln L + q·ln n (q = número de parâmetros). Tipos de covariância: completa, diagonal,
+    compartilhada (<em>tied</em>) e esférica — menos parâmetros dão estimativas mais estáveis em amostras pequenas.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Clustering espectral</h2><span class="section-tag">Grafos e autovetores</span></div>
+  <p><strong>Ideia:</strong> transformar os dados num grafo de similaridade e particionar o grafo, cortando o mínimo possível de
+    arestas fortes. Passos:</p>
+  <ol class="tight">
+    <li>Construir a matriz de similaridade W (aqui, grafo dos k vizinhos mais próximos: w<sub>ij</sub> = 1 se j está entre os vizinhos de i, simetrizado;
+      a alternativa gaussiana é w<sub>ij</sub> = exp(−γ‖x<sub>i</sub> − x<sub>j</sub>‖²)).</li>
+    <li>Calcular o Laplaciano normalizado: <span class="formula">L = I − D<sup>−1/2</sup> W D<sup>−1/2</sup>, &nbsp; D = diag(Σ<sub>j</sub> w<sub>ij</sub>)</span></li>
+    <li>Tomar os K autovetores de menor autovalor de L e empilhá-los como colunas: cada observação vira um ponto em ℝ<sup>K</sup> (o "espaço espectral").</li>
+    <li>Agrupar esses pontos (por K-Means ou, aqui, pela decomposição QR — <code>cluster_qr</code>).</li>
+  </ol>
+  <p>O método aproxima o problema de corte normalizado (<em>normalized cut</em>) e consegue separar grupos não convexos
+    (anéis, espirais) que o K-Means não separa. Depende da construção do grafo (número de vizinhos ou γ).</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Métricas de validação usadas na comparação</h2><span class="section-tag">Sem rótulos verdadeiros</span></div>
+  <div class="formula">Silhouette: s(i) = (b(i) − a(i)) / max{a(i), b(i)}</div>
+  <p>a(i) = distância média de i aos pontos do próprio cluster; b(i) = menor distância média de i aos pontos de outro cluster.
+    s(i) ∈ [−1, 1]: perto de 1, bem agrupado; perto de 0, na fronteira; negativo, provavelmente no cluster errado. O silhouette
+    da partição é a média de s(i). Leitura de Kaufman e Rousseeuw: &gt; 0,70 estrutura forte; 0,51–0,70 razoável; 0,26–0,50 fraca;
+    ≤ 0,25 sem estrutura substancial.</p>
+  <div class="formula">Davies-Bouldin: DB = (1/K) Σ<sub>k</sub> max<sub>j≠k</sub> (s<sub>k</sub> + s<sub>j</sub>) / d(μ<sub>k</sub>, μ<sub>j</sub>) &nbsp;(menor é melhor)</div>
+  <div class="formula">Calinski-Harabasz: CH = [tr(B<sub>K</sub>) / (K − 1)] / [tr(W<sub>K</sub>) / (n − K)] &nbsp;(maior é melhor)</div>
+  <div class="formula">Adjusted Rand Index: ARI = (RI − E[RI]) / (max RI − E[RI]) &nbsp;(1 = partições idênticas, 0 = acaso)</div>
+  <p>s<sub>k</sub> é a dispersão média do cluster k; B<sub>K</sub> e W<sub>K</sub> são as matrizes de dispersão entre e dentro dos clusters. Para o
+    DBSCAN, os índices são calculados sem os pontos de ruído.</p>
+</section>
+{% endblock %}

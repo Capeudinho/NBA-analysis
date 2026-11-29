@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Início{% endblock %}
+{% block content %}
+<header class="page-header">
+  <p class="eyebrow">Laboratório de Ciência de Dados · UFAPE 2026.2</p>
+  <h1>NBA 2025-26: New York Knicks × Phoenix Suns</h1>
+  <p class="lead">Este sistema web reúne os relatórios de todos os projetos da disciplina, construídos sobre a mesma base de
+    dados e a mesma aplicação. Escolha um projeto abaixo ou pelo menu lateral, onde as seções aparecem agrupadas por projeto.</p>
+</header>
+
+<section class="section">
+  <div class="section-head"><h2>A base de dados comum</h2><span class="section-tag">Temporada regular 2025-26</span></div>
+  <div class="kpis">
+    <div class="kpi"><div class="value">{{ numbers.rows|int }}</div><div class="label">registros (time × partida)</div></div>
+    <div class="kpi"><div class="value">{{ numbers.games|int }}</div><div class="label">partidas</div></div>
+    <div class="kpi"><div class="value">{{ numbers.teams }}</div><div class="label">times da NBA</div></div>
+    {% for code in TEAM_CODES %}
+      <div class="kpi"><div class="value">{{ numbers.team_games[code] }}</div><div class="label">jogos do {{ TEAMS[code].name }}</div></div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="project-list" aria-label="Projetos">
+  {% for project in projects %}
+    <article class="project-card">
+      <div class="project-card-head">
+        <span class="project-number project-number-lg">{{ project.number }}</span>
+        <div>
+          <p class="eyebrow">{{ project.label }}</p>
+          <h2>{{ project.title }}</h2>
+        </div>
+      </div>
+      <p>{{ project.description }}</p>
+      {% if project.highlights %}
+        <ul class="chip-list">{% for item in project.highlights %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% endif %}
+      <div class="project-card-foot">
+        <span class="table-note">{{ project.section_count }} seções</span>
+        <a class="button" href="{{ url_for(project.overview_endpoint) }}">Abrir {{ project.label|lower }} →</a>
+      </div>
+    </article>
+  {% endfor %}
+</section>
+{% endblock %}

@@ -4,26 +4,48 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from nba_analysis import config, create_app, missing, outliers, quality, stats
+from nba_analysis import config, create_app, stats
 from nba_analysis.data import get_dataset, load_raw
 from nba_analysis.formatting import number, p_value, percent
+from nba_analysis.projects import PROJECTS
+from nba_analysis.projects.clustering import algorithms, evaluation, profiling
+from nba_analysis.projects.exploratory import missing, outliers, quality
 
 PAGES = [
     "/",
-    "/base",
-    "/dicionario",
-    "/qualidade/especiais",
-    "/qualidade/ausentes",
-    "/qualidade/ausentes?mechanism=MNAR&target=blocks&rate=0.05&seed=3",
-    "/qualidade/outliers",
-    "/qualidade/outliers?scope=PHX&column=minutes&k=3",
-    "/descritiva",
-    "/descritiva?variable=steals&team=PHX&scale=z",
-    "/assimetria",
-    "/cv",
-    "/iqr",
-    "/sintese",
-    "/descritiva?variable=invalid&team=invalid",
+    "/projeto-1/",
+    "/projeto-1/base",
+    "/projeto-1/dicionario",
+    "/projeto-1/qualidade/especiais",
+    "/projeto-1/qualidade/ausentes",
+    "/projeto-1/qualidade/ausentes?mechanism=MNAR&target=blocks&rate=0.05&seed=3",
+    "/projeto-1/qualidade/outliers",
+    "/projeto-1/qualidade/outliers?scope=PHX&column=minutes&k=3",
+    "/projeto-1/descritiva",
+    "/projeto-1/descritiva?variable=steals&team=PHX&scale=z",
+    "/projeto-1/assimetria",
+    "/projeto-1/cv",
+    "/projeto-1/iqr",
+    "/projeto-1/sintese",
+    "/projeto-1/descritiva?variable=invalid&team=invalid",
+    "/projeto-2/",
+    "/projeto-2/parte-1/kmeans",
+    "/projeto-2/parte-1/kmeans?k=4&features=offense&x=rebounds&y=points&var=blocks&team=PHX&cluster=2",
+    "/projeto-2/parte-1/teoria",
+    "/projeto-2/parte-2/algoritmos",
+    "/projeto-2/parte-2/algoritmos?algorithm=dbscan",
+    "/projeto-2/parte-2/algoritmos?algorithm=dbscan&eps=1.50&min_samples=3&cluster=ruido",
+    "/projeto-2/parte-2/algoritmos?algorithm=gmm&covariance=full&k=4",
+    "/projeto-2/parte-2/algoritmos?algorithm=spectral&k=2&features=defense",
+    "/projeto-2/parte-2/comparacao",
+    "/projeto-2/parte-2/comparacao?k=2&features=offense",
+    "/projeto-2/parte-2/teoria",
+    "/projeto-2/parte-3/times",
+    "/projeto-2/parte-3/times?algorithm=hierarchical&linkage=average&k=5",
+    "/projeto-2/parte-3/times?algorithm=dbscan",
+    "/projeto-2/parte-3/comparacao",
+    "/projeto-2/conclusao",
+    "/projeto-2/parte-1/kmeans?k=99&algorithm=xxx&features=xxx",
 ]
 
 
@@ -112,3 +134,84 @@ def test_number_formatting():
     assert number(-0.5) == "−0,50"
     assert percent(12.346) == "12,35%"
     assert p_value(0.00001) == "< 0,0001"
+
+
+def test_every_project_section_renders(client):
+    for project in PROJECTS:
+        for group in project.nav:
+            for item in group.items:
+                with client.application.test_request_context():
+                    from flask import url_for
+
+                    url = url_for(item.endpoint)
+                assert client.get(url).status_code == 200, url
+
+
+def test_legacy_urls_redirect_to_project_1(client):
+    response = client.get("/descritiva?variable=blocks&team=PHX")
+    assert response.status_code == 301
+    assert response.headers["Location"].endswith("/projeto-1/descritiva?variable=blocks&team=PHX")
+
+
+def test_sidebar_groups_sections_by_project(client):
+    html = client.get("/projeto-2/parte-1/kmeans").get_data(as_text=True)
+    assert html.count('<details class="nav-project') == len(PROJECTS)
+    assert 'nav-project is-current" open' in html
+
+
+def test_kmeans_clusters_are_ordered_by_points():
+    result = algorithms.run("group_games", "all", "kmeans", 4)
+    frame = profiling.get_frame("group_games")
+    means = [frame.loc[result.labels == c, "points"].mean() for c in result.cluster_ids]
+    assert means == sorted(means, reverse=True)
+    assert -1 <= result.silhouette <= 1
+    assert result.params == {"n_clusters": 4, "init": "k-means++", "n_init": 100, "random_state": 42}
+
+
+def test_kmeans_is_reproducible():
+    first = algorithms._run_cached.__wrapped__("group_games", "all", "kmeans", 3, ())
+    second = algorithms._run_cached.__wrapped__("group_games", "all", "kmeans", 3, ())
+    assert np.array_equal(first.labels, second.labels)
+
+
+def test_highlights_cover_required_items():
+    result = algorithms.run("group_games", "all", "kmeans", 3)
+    titles = [item["title"] for item in profiling.highlights(result)]
+    assert len(titles) == 6
+    assert "Cluster com maior pontuação" in titles
+    assert "Cluster com características equilibradas" in titles
+
+
+@pytest.mark.parametrize("algorithm", list(algorithms.ALGORITHMS))
+def test_every_algorithm_runs_on_every_dataset(algorithm):
+    for dataset in ("group_games", "league_teams"):
+        result = algorithms.run(dataset, "all", algorithm, 3)
+        assert result.labels.shape == (len(profiling.get_frame(dataset)),)
+        assert result.n_clusters >= 1
+        if algorithm != "dbscan":
+            assert result.n_clusters == 3
+
+
+def test_dbscan_noise_and_metrics():
+    result = algorithms.run("group_games", "all", "dbscan", eps="1.50", min_samples="3")
+    assert result.noise > 0
+    assert np.isnan(result.silhouette_values[result.labels == -1]).all()
+
+
+def test_recommend_k_prefers_best_silhouette_with_tolerance():
+    rows = [
+        {"k": 2, "silhouette": 0.20, "min_share": 30, "required": True},
+        {"k": 3, "silhouette": 0.195, "min_share": 20, "required": True},
+        {"k": 4, "silhouette": 0.15, "min_share": 10, "required": True},
+    ]
+    assert evaluation.recommend_k(rows)["k"] == 3
+    rows[1]["silhouette"] = 0.17
+    assert evaluation.recommend_k(rows)["k"] == 2
+
+
+def test_team_level_evolution_assigns_every_team_each_month():
+    result = algorithms.run("league_teams", "all", "kmeans", 3)
+    evolution = profiling.evolution(result)
+    months = len(evolution["months"])
+    totals = [sum(series[i] for series in evolution["series"].values()) for i in range(months)]
+    assert totals == [30] * months

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Relatório{% endblock %} · NBA 2025-26: Knicks × Suns</title>
+  <title>{% block title %}Relatório{% endblock %}{% if current_project %} · {{ current_project.label }}{% endif %} · NBA 2025-26: Knicks × Suns</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -12,30 +12,48 @@
 <body>
   <header class="topbar">
     <button class="menu-toggle" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">☰</button>
-    <a class="brand" href="{{ url_for('main.index') }}">
+    <a class="brand" href="{{ url_for('core.home') }}">
       <span class="brand-mark" aria-hidden="true">
         <span class="dot" style="background: {{ TEAMS.NYK.color }}"></span><span class="dot" style="background: {{ TEAMS.PHX.color }}"></span>
       </span>
       <span>NBA 2025-26 · <strong>Knicks × Suns</strong></span>
     </a>
-    <span class="topbar-note">Laboratório de Ciência de Dados · Projeto 1</span>
+    {% if current_project %}
+      <a class="project-chip" href="{{ url_for(current_project.overview_endpoint) }}">
+        <span class="project-number">{{ current_project.number }}</span>{{ current_project.title }}
+      </a>
+    {% endif %}
+    <span class="topbar-note">Laboratório de Ciência de Dados · UFAPE 2026.2</span>
   </header>
 
   <div class="layout">
-    <nav class="sidebar" id="sidebar" aria-label="Seções do relatório">
-      {% for group, items in NAV %}
-        <div class="nav-group">
-          <p class="nav-title">{{ group }}</p>
-          <ul>
-            {% for endpoint, number, label in items %}
-              <li>
-                <a href="{{ url_for(endpoint) }}" class="{{ 'active' if page == endpoint else '' }}"{% if page == endpoint %} aria-current="page"{% endif %}>
-                  <span class="nav-number">{{ number }}</span><span>{{ label }}</span>
-                </a>
-              </li>
-            {% endfor %}
-          </ul>
-        </div>
+    <nav class="sidebar" id="sidebar" aria-label="Projetos e seções do relatório">
+      <a class="nav-home {{ 'active' if current_endpoint == 'core.home' }}" href="{{ url_for('core.home') }}"{% if current_endpoint == 'core.home' %} aria-current="page"{% endif %}>
+        <span class="nav-home-icon" aria-hidden="true">⌂</span><span>Início · todos os projetos</span>
+      </a>
+      {% for project in PROJECTS %}
+        {% set is_current = current_project and current_project.slug == project.slug %}
+        <details class="nav-project {{ 'is-current' if is_current }}" {{ 'open' if is_current }}>
+          <summary>
+            <span class="project-number">{{ project.number }}</span>
+            <span class="nav-project-text"><span class="nav-project-label">{{ project.label }}</span><span class="nav-project-title">{{ project.title }}</span></span>
+          </summary>
+          {% for group in project.nav %}
+            <div class="nav-group">
+              <p class="nav-title">{{ group.title }}</p>
+              <ul>
+                {% for item in group.items %}
+                  {% set active = current_endpoint == item.endpoint %}
+                  <li>
+                    <a href="{{ url_for(item.endpoint) }}" class="{{ 'active' if active }}"{% if active %} aria-current="page"{% endif %}>
+                      <span class="nav-number">{{ item.number }}</span><span>{{ item.label }}</span>
+                    </a>
+                  </li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endfor %}
+        </details>
       {% endfor %}
     </nav>
 
@@ -47,12 +65,13 @@
           separador decimal; contagens aparecem como inteiros e valores-p com 4 casas. Desvio padrão e variância são
           amostrais (n − 1); quartis por interpolação linear (tipo 7, padrão numpy/pandas); CV em percentual.
           As unidades são sempre "por jogo" do time.</p>
+        {% block footer_notes %}{% endblock %}
         <p>Fonte: <code>stats_times_regular_final.csv</code> — estatísticas de times da temporada regular 2025-26 da NBA.</p>
       </footer>
     </main>
   </div>
 
-  <script src="{{ url_for('main.plotly_js') }}"></script>
+  <script src="{{ url_for('core.plotly_js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Respostas e síntese{% endblock %}
+{% block content %}
+{{ m.page_header("4", "Respostas às perguntas e síntese",
+   "As seis perguntas do enunciado respondidas com os resultados das Partes 1, 2 e 3, com ênfase nas equipes, e a
+   configuração recomendada para cada conjunto.") }}
+
+<section class="section">
+  <div class="section-head"><h2>1. Quais equipes possuem perfis estatísticos semelhantes?</h2><span class="section-tag">Parte 3 · K-Means nos 30 times</span></div>
+  {{ m.paragraphs(texts.similar) }}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Cluster</th><th>Perfil</th><th>Times</th>{% for v in VARIABLE_KEYS %}<th class="num">{{ VARIABLES[v].abbr }}</th>{% endfor %}<th class="num">Aprov. médio</th></tr></thead>
+      <tbody>
+        {% for row in team_rows %}
+          <tr><td><strong>Cluster {{ row.cluster + 1 }}</strong></td><td>{{ team_names[row.cluster].title }}</td><td>{{ row.teams|join(', ') }}</td>
+            {% for v in VARIABLE_KEYS %}<td class="num {{ 'up' if row.z[v] >= 0.3 else ('down' if row.z[v] <= -0.3 else '') }}">{{ row.means[v]|num }}</td>{% endfor %}
+            <td class="num">{{ row.win_rate|pct(1) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="table-note">Médias por jogo de cada grupo de times. Explore outros algoritmos e valores de K na <a href="{{ url_for('clustering.league') }}">seção 3.1</a>.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>2. Existem grupos de equipes ofensivamente semelhantes?</h2><span class="section-tag">Só PTS, AST e FG3M</span></div>
+  {{ m.paragraphs(texts.offense) }}
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>3. Um time com muitos pontos também possui alto volume de assistências?</h2><span class="section-tag">Correlação</span></div>
+  {{ m.paragraphs(texts.points_assists) }}
+  <div class="grid-2">
+    {{ m.chart("chart-games-corr", games_corr_chart, size="compact") }}
+    {{ m.chart("chart-team-assists", assists_chart, size="compact") }}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>4. Quais equipes se destacam em rebotes, mas não necessariamente em pontuação?</h2><span class="section-tag">Quadrantes</span></div>
+  {{ m.paragraphs(texts.rebounds) }}
+  {{ m.chart("chart-rebounds", rebound_chart) }}
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>5. Há grupos equilibrados, ofensivos, defensivos ou atípicos?</h2><span class="section-tag">Arquétipos (K = 4)</span></div>
+  {{ m.paragraphs(texts.archetypes) }}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Arquétipo (K-Means com K = 4 nos times)</th><th>Times</th></tr></thead>
+      <tbody>{% for name, teams in archetypes.items() %}<tr><td><strong>{{ name }}</strong></td><td>{{ teams }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>6. Os agrupamentos fazem sentido no contexto do basquete?</h2><span class="section-tag">Validação externa</span></div>
+  {{ m.paragraphs(texts.sense) }}
+  <div class="grid-2">
+    {{ m.chart("chart-win", win_chart, size="compact") }}
+    <div class="table-wrap">
+      <table class="data">
+        <caption>Correlação de cada variável com o aproveitamento dos 30 times</caption>
+        <thead><tr><th>Variável</th><th class="num">r de Pearson</th></tr></thead>
+        <tbody>{% for v, r in win_corr|dictsort(by='value', reverse=true) %}<tr><td>{{ VARIABLES[v].label }}</td><td class="num">{{ r|signed }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Síntese e configuração recomendada</h2><span class="section-tag">Conclusão do projeto</span></div>
+  <div class="interpretation">
+    <h3>Conclusão</h3>
+    {{ m.paragraphs(conclusion) }}
+  </div>
+</section>
+{% endblock %}
