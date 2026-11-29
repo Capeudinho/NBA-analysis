@@ -4,8 +4,8 @@ Every function returns a list of HTML paragraphs built only from values computed
 in this project, so the text stays consistent with the tables and charts.
 """
 
-from . import config
-from .formatting import integer, number, percent
+from ... import config
+from ...formatting import integer, number, percent
 
 TEAM_A, TEAM_B = config.TEAM_CODES
 
@@ -242,7 +242,7 @@ def skewness_overview(summary):
 # ----------------------------------------------------------------------------
 
 def cv_overview(summary):
-    from .stats import classify_cv
+    from ...stats import classify_cv
 
     avg_cv = {v: sum(summary[v][t]["cv"]["cv"] for t in config.TEAM_CODES) / 2 for v in config.VARIABLE_KEYS}
     ordered = sorted(avg_cv, key=avg_cv.get)
@@ -409,7 +409,7 @@ def iqr_overview(summary):
 
 
 def cv_variable(variable, summary):
-    from .stats import classify_cv
+    from ...stats import classify_cv
 
     texts = []
     for team in config.TEAM_CODES:

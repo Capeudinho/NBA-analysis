@@ -52,7 +52,7 @@
       </tbody>
     </table>
   </div>
-  <p class="table-note">Detalhes, dispersão, outliers e gráficos na seção <a href="{{ url_for('main.descriptive') }}">4.1</a>.</p>
+  <p class="table-note">Detalhes, dispersão, outliers e gráficos na seção <a href="{{ url_for('exploratory.descriptive') }}">4.1</a>.</p>
 </section>
 
 <section class="section">
@@ -62,24 +62,24 @@
       <h3>1–2 · Base de dados</h3>
       <p>Linhas, colunas, tipos, tamanho, tratamento da data, renomeação, conversão de categóricas e colunas
         excluídas para modelos de aprendizado de máquina; dicionário completo.</p>
-      <a class="more" href="{{ url_for('main.dataset') }}">Abrir →</a>
+      <a class="more" href="{{ url_for('exploratory.dataset') }}">Abrir →</a>
     </div>
     <div class="card">
       <h3>3 · Qualidade dos dados</h3>
       <p>Zeros, negativos, duplicados, valores fora de domínio, 20+ regras de consistência, valores ausentes
         (MCAR/MAR/MNAR e testes) e detecção de outliers com seis métodos.</p>
-      <a class="more" href="{{ url_for('main.special') }}">Abrir →</a>
+      <a class="more" href="{{ url_for('exploratory.special') }}">Abrir →</a>
     </div>
     <div class="card">
       <h3>4 · Estatística descritiva</h3>
       <p>Tendência central, dispersão, quartis, boxplot completo, barras comparativas com z-score, assimetria,
         coeficiente de variação e IQR para os dois times.</p>
-      <a class="more" href="{{ url_for('main.descriptive') }}">Abrir →</a>
+      <a class="more" href="{{ url_for('exploratory.descriptive') }}">Abrir →</a>
     </div>
     <div class="card">
       <h3>5 · Síntese</h3>
       <p>Conclusões, perfis dos times, decisões metodológicas justificadas e limitações da análise.</p>
-      <a class="more" href="{{ url_for('main.synthesis') }}">Abrir →</a>
+      <a class="more" href="{{ url_for('exploratory.synthesis') }}">Abrir →</a>
     </div>
   </div>
 </section>

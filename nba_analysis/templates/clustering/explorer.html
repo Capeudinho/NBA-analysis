@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ page_title }}{% endblock %}
+{% macro ccolor(c) -%}{{ noise_color if c < 0 else colors[c % colors|length] }}{%- endmacro %}
+{% macro cname(c) -%}{{ 'Ruído' if c < 0 else 'Cluster ' ~ (c + 1) }}{%- endmacro %}
+{% macro cchip(c) -%}<span class="cluster-chip" style="--c: {{ ccolor(c) }}">{{ cname(c) }}</span>{%- endmacro %}
+{% block content %}
+{{ m.page_header(page_number, page_title, page_lead) }}
+
+<form class="controls" method="get">
+  {% if dataset_choices %}
+    <label>Unidade de análise
+      <select name="dataset">{{ m.options(dataset_choices, dataset_key) }}</select>
+    </label>
+  {% endif %}
+  {% if algorithm_choices|length > 1 %}
+    <label>Algoritmo
+      <select name="algorithm">{{ m.options(algorithm_choices, algorithm) }}</select>
+    </label>
+  {% endif %}
+  {% if algorithm_meta.uses_k %}
+    <label>Número de clusters
+      <select name="k">{{ m.options(k_choices, k) }}</select>
+    </label>
+  {% else %}
+    <input type="hidden" name="k" value="{{ k }}">
+    <label>eps (raio)
+      <select name="eps">{{ m.options(eps_choices, options.eps) }}</select>
+    </label>
+    <label>min_samples
+      <select name="min_samples">{{ m.options(min_samples_choices, options.min_samples) }}</select>
+    </label>
+  {% endif %}
+  {% if algorithm == 'hierarchical' %}
+    <label>Ligação (linkage)
+      <select name="linkage">{{ m.options(linkage_choices, options.linkage) }}</select>
+    </label>
+  {% elif algorithm == 'gmm' %}
+    <label>Covariância
+      <select name="covariance">{{ m.options(covariance_choices, options.covariance) }}</select>
+    </label>
+  {% endif %}
+  <label>Variáveis do agrupamento
+    <select name="features">{{ m.options(feature_choices, features) }}</select>
+  </label>
+  {{ m.hidden_params(exclude=('dataset', 'algorithm', 'k', 'eps', 'min_samples', 'linkage', 'covariance', 'features', 'cluster')) }}
+  {{ m.submit_fallback() }}
+  {% if dataset_key == 'league_games' %}<p class="hint">Com 2.238 jogos, o primeiro cálculo de cada configuração pode levar alguns segundos.</p>{% endif %}
+</form>
+
+<nav class="page-toc" aria-label="Nesta página">
+  <span>Nesta página:</span>
+  <a href="#parametros">Parâmetros</a><a href="#clusters">Clusters</a><a href="#graficos">Gráficos</a>
+  <a href="#membros">{{ dataset.unit_plural|capitalize }} por cluster</a><a href="#comparacao-k">Comparação de K e silhouette</a>
+  <a href="#interpretacao">Interpretação</a>
+</nav>
+
+<section class="section" id="parametros">
+  <div class="section-head"><h2>{{ algorithm_meta.label }}: parâmetros e justificativa</h2><span class="section-tag">{{ algorithm_meta.family }}</span></div>
+  <p>{{ dataset.description }} Foram usadas {{ result.variables|length }} variáveis ({% for v in result.variables %}{{ VARIABLES[v].abbr }}{{ ', ' if not loop.last }}{% endfor %}),
+    <strong>padronizadas em z-score</strong> antes do agrupamento — sem isso a distância euclidiana seria dominada pelos pontos
+    (≈ 115 por jogo) e os tocos (≈ 5) quase não contariam. Os clusters são numerados por pontuação média decrescente
+    (Cluster 1 = maior média de pontos), para que os rótulos sejam estáveis entre K e algoritmos.</p>
+  <div class="kpis">
+    <div class="kpi"><div class="value">{{ result.n|int }}</div><div class="label">{{ dataset.unit_plural }} agrupados</div></div>
+    <div class="kpi"><div class="value">{{ result.n_clusters }}</div><div class="label">clusters encontrados{% if result.noise %} + {{ result.noise }} ruído{% endif %}</div></div>
+    <div class="kpi"><div class="value">{{ result.silhouette|num(3) }}</div><div class="label">silhouette médio ({{ silhouette_level(result.silhouette) }})</div></div>
+    <div class="kpi"><div class="value">{{ result.davies_bouldin|num }}</div><div class="label">Davies-Bouldin (menor é melhor)</div></div>
+    {% if result.extra.inertia is defined %}
+      <div class="kpi"><div class="value">{{ result.extra.inertia|num }}</div><div class="label">inércia (custo J) · {{ result.extra.n_iter }} iterações</div></div>
+    {% elif result.extra.bic is defined %}
+      <div class="kpi"><div class="value">{{ result.extra.bic|num }}</div><div class="label">BIC (menor é melhor)</div></div>
+    {% else %}
+      <div class="kpi"><div class="value">{{ result.calinski_harabasz|num }}</div><div class="label">Calinski-Harabasz (maior é melhor)</div></div>
+    {% endif %}
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Parâmetro</th><th>Valor usado</th><th>Justificativa</th></tr></thead>
+      <tbody>
+        {% for row in justification %}
+          <tr><td><code>{{ row.param }}</code></td><td><strong>{{ row.value }}</strong></td><td>{{ row.reason|safe }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section" id="clusters">
+  <div class="section-head"><h2>Clusters encontrados</h2><span class="section-tag">Nomeados automaticamente pelos centroides</span></div>
+  <div class="cluster-cards">
+    {% for row in rows %}
+      {% set info = names[row.cluster] %}
+      <article class="cluster-card" style="--c: {{ ccolor(row.cluster) }}">
+        <h3>{{ cname(row.cluster) }} — {{ info.title }}</h3>
+        <p>{{ info.description }}</p>
+        <p class="cluster-meta">{{ row.n }} {{ dataset.unit_plural }} ({{ row.share|pct }}) ·
+          {% if dataset.is_team_level %}aproveitamento médio {{ row.win_rate|pct }}{% else %}{{ row.win_rate|pct }} de vitórias{% endif %}
+          {% if row.silhouette == row.silhouette %} · silhouette {{ row.silhouette|num(3) }}{% endif %}</p>
+      </article>
+    {% endfor %}
+  </div>
+
+  <h3>Destaques pedidos no enunciado</h3>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Destaque</th><th>Cluster</th><th>O que representa</th><th>Evidência</th></tr></thead>
+      <tbody>
+        {% for item in highlights %}
+          <tr><td><strong>{{ item.title }}</strong></td><td>{{ cchip(item.cluster) }}<br><span class="table-note">{{ names[item.cluster].title }}</span></td><td>{{ item.text }}</td><td>{{ item.detail }}</td></tr>
+        {% else %}
+          <tr><td colspan="4">Com menos de dois clusters não há destaques a comparar.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if highlights and result.n_clusters < 6 %}<p class="table-note">Com poucos clusters, um mesmo grupo pode concentrar vários destaques — aumente K para separar perfis.</p>{% endif %}
+
+  <h3>Perfil médio de cada cluster</h3>
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr><th>Cluster</th><th class="num">{{ dataset.unit_plural|capitalize }}</th><th class="num">%</th>
+          {% for v in VARIABLE_KEYS %}<th class="num">{{ VARIABLES[v].abbr }}</th>{% endfor %}
+          <th class="num">{{ 'Aprov. médio' if dataset.is_team_level else 'Vitórias' }}</th>
+          {% if dataset_key == 'group_games' %}<th class="num">NYK</th><th class="num">PHX</th>{% elif dataset_key == 'league_games' %}<th>Times mais frequentes</th>{% else %}<th>Times</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>{{ cchip(row.cluster) }}</td><td class="num">{{ row.n }}</td><td class="num">{{ row.share|pct }}</td>
+            {% for v in VARIABLE_KEYS %}<td class="num {{ 'up' if row.z[v] >= 0.3 else ('down' if row.z[v] <= -0.3 else '') }}">{{ row.means[v]|num }}</td>{% endfor %}
+            <td class="num">{{ row.win_rate|pct }}</td>
+            {% if dataset_key == 'group_games' %}<td class="num">{{ row.team_counts.NYK }}</td><td class="num">{{ row.team_counts.PHX }}</td>
+            {% elif dataset_key == 'league_games' %}<td>{% for team, count in row.top_teams %}{{ team }} ({{ count }}){{ ', ' if not loop.last }}{% endfor %}</td>
+            {% else %}<td>{{ row.teams|join(', ') }}</td>{% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="table-note">Médias por jogo nas unidades de cada variável (PTS = pontos, REB = rebotes, AST = assistências, STL = roubos,
+    BLK = tocos, PF = faltas, FG3M = cestas de 3). <span class="up">Verde</span>: ≥ 0,3 desvio-padrão acima da média geral;
+    <span class="down">vermelho</span>: ≥ 0,3 abaixo.</p>
+</section>
+
+<section class="section" id="graficos">
+  <div class="section-head"><h2>Gráficos</h2><span class="section-tag">Interativos</span></div>
+  <form class="controls controls-inline" method="get" action="#graficos">
+    <label>Eixo X (dispersão)<select name="x">{{ m.options(variable_choices, x_var) }}</select></label>
+    <label>Eixo Y (dispersão)<select name="y">{{ m.options(variable_choices, y_var) }}</select></label>
+    <label>Variável (boxplot e histograma)<select name="var">{{ m.options(variable_choices, variable) }}</select></label>
+    {% if dataset_key == 'group_games' %}
+      <label>Time (dispersão, evolução e lista)<select name="team">{{ m.team_options(team) }}</select></label>
+    {% endif %}
+    {{ m.hidden_params(exclude=('x', 'y', 'var', 'team')) }}
+    {{ m.submit_fallback() }}
+  </form>
+
+  <h3>Gráfico de dispersão</h3>
+  {{ m.chart("chart-scatter", figures.scatter, "Cada símbolo/cor é um cluster; o X preto marca a média (centroide) do cluster nas duas variáveis escolhidas.") }}
+  {% if figures.pca %}{{ m.chart("chart-pca", figures.pca, "Visão de todas as variáveis do agrupamento ao mesmo tempo, comprimidas em 2 dimensões por PCA.") }}{% endif %}
+
+  <h3>Boxplot por cluster</h3>
+  {{ m.chart("chart-box", figures.box) }}
+  <div class="table-wrap">
+    <table class="data">
+      <caption>Estatística descritiva de {{ VARIABLES[variable].label|lower }} por cluster ({{ VARIABLES[variable].unit }})</caption>
+      <thead><tr><th>Cluster</th><th class="num">n</th><th class="num">Média</th><th class="num">Mediana</th><th class="num">Desvio padrão</th><th class="num">Mín.</th><th class="num">Q1</th><th class="num">Q3</th><th class="num">Máx.</th><th class="num">Outliers</th></tr></thead>
+      <tbody>
+        {% for d in describe_rows %}
+          <tr><td>{{ cchip(d.cluster) }}</td><td class="num">{{ d.n }}</td><td class="num">{{ d.mean|num }}</td><td class="num">{{ d.median|num }}</td><td class="num">{{ d.std|num }}</td><td class="num">{{ d.min|num }}</td><td class="num">{{ d.q1|num }}</td><td class="num">{{ d.q3|num }}</td><td class="num">{{ d.max|num }}</td><td class="num">{{ d.n_outliers }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Radar: perfil estatístico dos clusters</h3>
+  {{ m.chart("chart-radar", figures.radar, "Cada eixo é uma variável em z-score: o centro (valores negativos) indica abaixo da média geral; a borda, acima.") }}
+
+  <h3>Histograma</h3>
+  {{ m.chart("chart-hist", figures.hist) }}
+
+  <h3>Evolução ao longo da temporada</h3>
+  {% if figures.line %}{{ m.chart("chart-line", figures.line) }}{% endif %}
+  {% if evolution.mode == 'teams' %}
+    <div class="table-wrap">
+      <table class="data">
+        <caption>Trajetória mensal dos times do grupo (cluster do perfil do mês)</caption>
+        <thead><tr><th>Time</th>{% for mlabel in evolution.months %}<th class="num">{{ mlabel }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for team_code, path in evolution.trajectories.items() %}
+            <tr><td>{{ m.team_chip(team_code) }}</td>{% for c in path %}<td class="num">{{ cchip(c - 1) }}</td>{% endfor %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  <h3>Quantidade por cluster</h3>
+  <div class="grid-2">
+    {{ m.chart("chart-sizes", figures.sizes, size="compact") }}
+    {% if figures.win %}{{ m.chart("chart-win", figures.win, "Resultado não usado no agrupamento: serve para checar se os perfis fazem sentido no basquete.", size="compact") }}{% endif %}
+  </div>
+
+  {% if figures.composition %}
+    <h3>Composição dos clusters por time</h3>
+    {{ m.chart("chart-composition", figures.composition) }}
+  {% endif %}
+
+  {% if figures.silhouette %}
+    <h3>Silhouette de cada observação</h3>
+    {{ m.chart("chart-silhouette", figures.silhouette) }}
+  {% endif %}
+
+  {% if diagnostics.dendrogram %}<h3>Dendrograma</h3>{{ m.chart("chart-dendrogram", diagnostics.dendrogram, "Altura de cada fusão = distância entre os grupos fundidos. A linha vermelha é o corte que gera os K clusters.") }}{% endif %}
+  {% if diagnostics.kdistance %}<h3>Escolha do eps</h3>{{ m.chart("chart-kdistance", diagnostics.kdistance) }}{% endif %}
+  {% if diagnostics.gmm %}<h3>Probabilidades do GMM</h3>{{ m.chart("chart-gmm", diagnostics.gmm) }}{% endif %}
+  {% if diagnostics.init %}<h3>Por que o resultado varia com a inicialização</h3>{{ m.chart("chart-init", diagnostics.init, "Com uma única inicialização, cada semente pode parar num mínimo local diferente; por isso usamos k-means++ e n_init = 100.") }}{% endif %}
+</section>
+
+<section class="section" id="membros">
+  <div class="section-head"><h2>{{ dataset.unit_plural|capitalize }} de cada cluster</h2><span class="section-tag">{{ members_total|int }} {{ dataset.unit_plural }}{% if not dataset.is_team_level and members_total > members|length %} · mostrando {{ members|length }}{% endif %}</span></div>
+  <form class="controls controls-inline" method="get" action="#membros">
+    <label>Cluster<select name="cluster">{{ m.options(cluster_choices, cluster_param) }}</select></label>
+    {{ m.hidden_params(exclude=('cluster',)) }}
+    {{ m.submit_fallback() }}
+  </form>
+  <div class="table-wrap table-scroll">
+    <table class="data">
+      <thead>
+        <tr><th>Cluster</th>{% if dataset.is_team_level %}<th>Time</th><th class="num">Jogos</th>{% else %}<th>Data</th><th>Confronto</th><th>Resultado</th>{% endif %}
+          {% for v in VARIABLE_KEYS %}<th class="num">{{ VARIABLES[v].abbr }}</th>{% endfor %}
+          {% if dataset.is_team_level %}<th class="num">Aprov.</th>{% endif %}<th class="num">Silhouette</th></tr>
+      </thead>
+      <tbody>
+        {% for _, row in members.iterrows() %}
+          <tr>
+            <td>{{ cchip(row.cluster) }}</td>
+            {% if dataset.is_team_level %}<td><strong>{{ row.team_name }}</strong> ({{ row.team }})</td><td class="num">{{ row.games }}</td>
+            {% else %}<td>{{ row.game_date|date }}</td><td>{{ row.matchup }}</td><td>{{ 'Vitória' if row.win else 'Derrota' }}</td>{% endif %}
+            {% for v in VARIABLE_KEYS %}<td class="num">{{ row[v]|num(2 if dataset.is_team_level else 0) }}</td>{% endfor %}
+            {% if dataset.is_team_level %}<td class="num">{{ (row.win_pct * 100)|pct(1) }}</td>{% endif %}
+            <td class="num">{{ row.silhouette|num(3) }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="table-note">Silhouette perto de 1: {{ dataset.unit_singular }} típico do cluster; perto de 0: na fronteira; negativo: mais parecido com outro cluster.
+    {% if not dataset.is_team_level %}Lista em ordem cronológica; filtre por cluster{% if dataset_key == 'group_games' %} ou time (seletor de gráficos){% endif %}.{% endif %}</p>
+</section>
+
+<section class="section" id="comparacao-k">
+  <div class="section-head"><h2>Comparação entre K = 2, K = 3 e K = 4 · silhouette</h2><span class="section-tag">Conclusão</span></div>
+  {% if k_rows %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>K</th><th class="num">Silhouette</th><th>Leitura</th><th class="num">Davies-Bouldin</th><th class="num">Calinski-Harabasz</th>
+          {% if algorithm == 'kmeans' %}<th class="num">Inércia</th>{% elif algorithm == 'gmm' %}<th class="num">BIC</th>{% endif %}<th>Tamanhos</th><th class="num">Menor cluster</th></tr></thead>
+        <tbody>
+          {% for row in k_rows %}
+            <tr class="{{ 'highlight' if recommendation and row.k == recommendation.k }}">
+              <td><strong>K = {{ row.k }}</strong>{% if not row.required %} <span class="table-note">(extra)</span>{% endif %}</td>
+              <td class="num">{{ row.silhouette|num(3) }}</td><td>{{ silhouette_level(row.silhouette) }}</td>
+              <td class="num">{{ row.davies_bouldin|num }}</td><td class="num">{{ row.calinski_harabasz|num }}</td>
+              {% if algorithm == 'kmeans' %}<td class="num">{{ row.inertia|num }}</td>{% elif algorithm == 'gmm' %}<td class="num">{{ row.bic|num }}</td>{% endif %}
+              <td>{{ row.sizes|join(' / ') }}</td><td class="num">{{ row.min_share|pct }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="grid-2">
+      {{ m.chart("chart-ksil", k_charts.silhouette, size="compact") }}
+      {{ m.chart("chart-ksec", k_charts.secondary, size="compact") }}
+    </div>
+  {% else %}
+    <div class="table-wrap">
+      <table class="data">
+        <caption>Melhor combinação de parâmetros do DBSCAN para cada K</caption>
+        <thead><tr><th>K</th><th class="num">eps</th><th class="num">min_samples</th><th class="num">Silhouette</th><th>Tamanhos</th><th class="num">Ruído</th></tr></thead>
+        <tbody>
+          {% for kk in required_k %}
+            {% set best = best_by_k[kk] %}
+            <tr><td><strong>K = {{ kk }}</strong></td>
+              {% if best %}<td class="num">{{ best.eps|num }}</td><td class="num">{{ best.min_samples }}</td><td class="num">{{ best.silhouette|num(3) }}</td><td>{{ best.sizes|join(' / ') }}</td><td class="num">{{ best.noise|pct(1) }}</td>
+              {% else %}<td colspan="5">Nenhuma combinação gerou exatamente {{ kk }} clusters com até 50% de ruído.</td>{% endif %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ m.chart("chart-scan", k_charts.scan) }}
+  {% endif %}
+  {% if k_charts.multiples %}{{ m.chart("chart-kmult", k_charts.multiples) }}{% endif %}
+  <div class="interpretation">
+    <h3>Conclusão</h3>
+    {{ m.paragraphs(k_texts) }}
+  </div>
+</section>
+
+<section class="section" id="interpretacao">
+  <div class="section-head"><h2>Interpretação dos padrões</h2><span class="section-tag">{{ algorithm_meta.short }}{% if algorithm_meta.uses_k %} · K = {{ k }}{% endif %}</span></div>
+  <div class="interpretation">
+    <h3>Análise crítica</h3>
+    {{ m.paragraphs(interpretation) }}
+  </div>
+</section>
+{% endblock %}

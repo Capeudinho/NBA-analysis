@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Teoria do K-Means{% endblock %}
+{% block content %}
+{{ m.page_header("1.2", "Teoria do K-Means",
+   "Centroide, distância euclidiana, atribuição, recálculo dos centroides, convergência, função de custo e o papel da
+   inicialização — com exemplos calculados nos próprios jogos de Knicks e Suns.") }}
+
+<section class="section">
+  <div class="section-head"><h2>A ideia</h2><span class="section-tag">Particionamento por centroides</span></div>
+  <p>O K-Means divide n observações x<sub>1</sub>, …, x<sub>n</sub> (aqui, jogos descritos por 7 estatísticas padronizadas) em K
+    grupos C<sub>1</sub>, …, C<sub>K</sub>, de modo que cada observação fique no grupo cujo <strong>centro</strong> está mais próximo.
+    O algoritmo de Lloyd alterna dois passos até estabilizar: <strong>atribuir</strong> cada ponto ao centroide mais próximo e
+    <strong>recalcular</strong> cada centroide como a média dos seus pontos.</p>
+  {{ m.chart("chart-anim", animation, "Animação real do algoritmo em duas variáveis (pontos e assistências, padronizadas para o cálculo e exibidas em unidades originais). Use o botão ▶ ou arraste o controle.", size="wide") }}
+  <div class="table-wrap">
+    <table class="data">
+      <caption>Custo J ao longo das iterações da animação</caption>
+      <thead><tr><th>Iteração</th>{% for s in demo_steps %}<th class="num">{{ s.iteration }}</th>{% endfor %}</tr></thead>
+      <tbody><tr><td>J (soma dos quadrados)</td>{% for s in demo_steps %}<td class="num">{{ s.cost|num }}</td>{% endfor %}</tr></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>1. O que é um centroide</h2><span class="section-tag">Média do grupo</span></div>
+  <p>O centroide μ<sub>k</sub> do cluster k é o vetor de médias das observações do grupo — o "jogo típico" daquele perfil:</p>
+  <div class="formula">μ<sub>k</sub> = (1 / |C<sub>k</sub>|) · Σ<sub>x<sub>i</sub> ∈ C<sub>k</sub></sub> x<sub>i</sub></div>
+  <p>Ele não precisa ser uma observação real (é uma média). Por isso o K-Means exige variáveis numéricas, e por isso os
+    cards da Parte 1 são descritos pelas médias de cada cluster.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>2. Como a distância euclidiana funciona</h2><span class="section-tag">Distância em linha reta</span></div>
+  <div class="formula">d(x, μ) = √( Σ<sub>j=1..p</sub> (x<sub>j</sub> − μ<sub>j</sub>)² )</div>
+  <p>É o comprimento do segmento entre dois pontos no espaço de p dimensões (p = 7 aqui). Como cada termo é uma diferença
+    ao quadrado, variáveis com valores grandes dominariam a soma — daí a padronização em z-score antes do agrupamento. Ela
+    também penaliza muito as diferenças grandes (pelo quadrado), o que torna o K-Means sensível a outliers.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>3. Como as observações são atribuídas aos clusters</h2><span class="section-tag">Passo de atribuição</span></div>
+  <div class="formula">c(i) = argmin<sub>k ∈ {1..K}</sub> ‖ x<sub>i</sub> − μ<sub>k</sub> ‖²</div>
+  <p>Cada observação vai para o centroide de menor distância. Exemplo real com a solução final de K = 3 (Parte 1) para o jogo
+    <strong>{{ worked.label }}</strong>:</p>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th></th>{% for v in VARIABLE_KEYS %}<th class="num">{{ VARIABLES[v].abbr }}</th>{% endfor %}<th class="num">Distância</th></tr></thead>
+      <tbody>
+        <tr><td>Valor no jogo (original)</td>{% for v in VARIABLE_KEYS %}<td class="num">{{ worked.raw[v]|num(0) }}</td>{% endfor %}<td></td></tr>
+        <tr><td><strong>Jogo em z-score</strong></td>{% for v in VARIABLE_KEYS %}<td class="num">{{ worked.z[v]|num }}</td>{% endfor %}<td></td></tr>
+        {% for center in worked.centers %}
+          <tr class="{{ 'highlight' if loop.index0 == worked.assigned }}"><td>Centroide do Cluster {{ loop.index }} (z)</td>
+            {% for v in VARIABLE_KEYS %}<td class="num">{{ center[v]|num }}</td>{% endfor %}
+            <td class="num"><strong>{{ worked.distances[loop.index0]|num(3) }}</strong></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p>A menor distância é a do <strong>Cluster {{ worked.assigned + 1 }}</strong>, que é exatamente o cluster atribuído pelo
+    algoritmo{{ '' if worked.assigned == worked.label_cluster else ' (diferença por arredondamento)' }}.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>4. Como os centroides são recalculados</h2><span class="section-tag">Passo de atualização</span></div>
+  <div class="formula">μ<sub>k</sub><sup>(t+1)</sup> = (1 / |C<sub>k</sub><sup>(t)</sup>|) · Σ<sub>i : c(i) = k</sub> x<sub>i</sub></div>
+  <p>Depois da atribuição, cada centroide é movido para a média dos pontos que acabou de receber. A média é justamente o ponto
+    que minimiza a soma das distâncias ao quadrado de um grupo, então este passo nunca aumenta o custo.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>5. O que significa convergência</h2><span class="section-tag">Parada</span></div>
+  <p>O algoritmo <strong>converge</strong> quando as atribuições deixam de mudar (e, portanto, os centroides param de se mover) — ou
+    quando o deslocamento dos centroides fica abaixo de uma tolerância (no scikit-learn, <code>tol = 1e-4</code>, com no máximo
+    <code>max_iter = 300</code> iterações). Como cada passo não aumenta J e há um número finito de partições possíveis, a
+    convergência é garantida em um número finito de iterações. Na animação, J cai de {{ demo_steps[0].cost|num }} para
+    {{ demo_steps[-1].cost|num }} em {{ demo_steps|length - 1 }} iterações, com quedas grandes no início e pequenas no fim.</p>
+  <p>Convergir não significa achar o <em>melhor</em> agrupamento possível: significa chegar a um <strong>mínimo local</strong> de J.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>6. A função de custo do K-Means</h2><span class="section-tag">Inércia (WCSS)</span></div>
+  <div class="formula">J = Σ<sub>k=1..K</sub> Σ<sub>x<sub>i</sub> ∈ C<sub>k</sub></sub> ‖ x<sub>i</sub> − μ<sub>k</sub> ‖²</div>
+  <p>É a soma dos quadrados das distâncias de cada observação ao seu centroide (<em>within-cluster sum of squares</em>, chamada de
+    inércia no scikit-learn). Quanto menor, mais compactos os grupos. J sempre diminui quando K aumenta (com K = n, J = 0), por
+    isso não serve sozinho para escolher K: usamos o cotovelo da curva de J e, principalmente, o silhouette.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>7. Por que o resultado pode variar com a inicialização</h2><span class="section-tag">Mínimos locais</span></div>
+  <p>J não é uma função convexa das posições dos centroides: há vários mínimos locais. O ponto de partida (os K centroides
+    iniciais) decide em qual deles o algoritmo para. Executando o K-Means 30 vezes com uma única inicialização (K = 3, jogos de
+    Knicks e Suns):</p>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Inicialização</th><th class="num">Menor J</th><th class="num">Maior J</th><th class="num">J médio</th><th class="num">Soluções distintas</th><th class="num">Execuções no melhor J</th></tr></thead>
+      <tbody>
+        {% for init, info in study.strategies.items() %}
+          <tr><td><code>{{ init }}</code>, n_init = 1</td><td class="num">{{ info.min|num }}</td><td class="num">{{ info.max|num }}</td><td class="num">{{ info.mean|num }}</td><td class="num">{{ info.distinct }}</td><td class="num">{{ info.optimal_share|pct(1) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ m.chart("chart-init", init_chart) }}
+  <p><strong>Como lidamos com isso:</strong> (1) <code>init = "k-means++"</code> espalha os centroides iniciais (cada novo centroide é
+    sorteado com probabilidade proporcional a D(x)², a distância ao centroide mais próximo já escolhido); (2) <code>n_init = 100</code>
+    repete o algoritmo e guarda a solução de menor J; (3) <code>random_state = 42</code> torna tudo reprodutível.</p>
+  <div class="table-wrap">
+    <table class="data">
+      <caption>Menor inércia obtida com diferentes números de inicializações (k-means++, random_state = 42)</caption>
+      <thead><tr>{% for r in n_init_study %}<th class="num">n_init = {{ r.n_init }}</th>{% endfor %}</tr></thead>
+      <tbody><tr>{% for r in n_init_study %}<td class="num">{{ r.inertia|num }}</td>{% endfor %}</tr></tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

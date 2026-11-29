@@ -5,8 +5,8 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from .data import get_dataset, load_raw
-from .dictionary import BY_NEW_NAME
+from ...data import get_dataset, load_raw
+from ...dictionary import BY_NEW_NAME
 
 PCT_TOLERANCE = 0.0005 + 1e-9  # percentages are rounded to 3 decimals in the source
 SEASON_START = pd.Timestamp("2025-10-01")
