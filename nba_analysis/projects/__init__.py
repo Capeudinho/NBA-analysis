@@ -2,8 +2,9 @@
 
 from .clustering import PROJECT as CLUSTERING
 from .exploratory import PROJECT as EXPLORATORY
+from .feature_selection import PROJECT as FEATURE_SELECTION
 
-PROJECTS = [EXPLORATORY, CLUSTERING]
+PROJECTS = [EXPLORATORY, CLUSTERING, FEATURE_SELECTION]
 BY_BLUEPRINT = {project.blueprint.name: project for project in PROJECTS}
 
 

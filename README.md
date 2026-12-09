@@ -11,6 +11,7 @@ seções por projeto.
 |---|---|---|
 | 1 | Análise exploratória e qualidade dos dados | `/projeto-1/` |
 | 2 | Clustering (K-Means, hierárquico, DBSCAN, GMM, espectral) | `/projeto-2/` |
+| 3 | Seleção de variáveis (feature selection) para qualquer time e alvo | `/projeto-3/` |
 
 Times do grupo: **New York Knicks (NYK)** e **Phoenix Suns (PHX)**.
 
@@ -92,6 +93,38 @@ Decisões do Projeto 2:
 - Clusters numerados pela média de pontos (Cluster 1 = maior pontuação) e nomeados automaticamente pelos desvios do
   centroide em relação à média geral.
 
+## Projeto 3 · Seleção de variáveis
+
+Funciona para **qualquer um dos 30 times** e **qualquer uma das 20 estatísticas** como variável alvo.
+
+| Seção | Rota | Conteúdo |
+|---|---|---|
+| 0 · Contextualização | `/projeto-3/` | Variável dependente × independentes, enquadramento sem vazamento, candidatas, técnicas e pipeline; seleção × redução de dimensionalidade (PCA) |
+| 1 · Rankings | `/projeto-3/selecao` | Escolha de time, alvo, janela e métodos; ranking por método e híbrido, TOP 3/5/10 de cada técnica, seleção definitiva e validação fora da amostra |
+| 2 · Critérios de cada técnica | `/projeto-3/metodos` | Tabela de critérios (como define TOP 1, TOP 5, TOP 10), resultado completo, fórmula, gráficos e limitações de cada técnica |
+| 3 · Problemas e tratamento | `/projeto-3/diagnostico` | Multicolinearidade, redundância, vazamento, overfitting, irrelevantes, baixa variabilidade, outliers, ausentes, assimetria, instabilidade (bootstrap), escalas e viés de seleção |
+| 4 · Comparação entre times | `/projeto-3/times` | TOP 5 híbrido dos 30 times para o mesmo alvo, variáveis gerais × específicas e semelhança (Jaccard) |
+| 5 · Relatório técnico | `/projeto-3/relatorio` | Critérios matemáticos, resultados, decisões e limitações |
+
+Técnicas (um módulo independente cada, em `nba_analysis/projects/feature_selection/methods/`): correlação de Pearson,
+correlação de Spearman, teste de significância (valor-p na regressão múltipla + eliminação backward), VIF, informação
+mútua, importância do Random Forest, importância por permutação (técnica extra escolhida pelo grupo), LASSO e o ranking
+híbrido (posição média nos métodos escolhidos).
+
+Decisões do Projeto 3:
+
+- **Enquadramento padrão "próximo jogo":** as variáveis independentes são médias dos jogos *anteriores* do time (janela
+  de 1, 3, 5 ou 10 jogos, ou a temporada até o jogo) mais contexto conhecido antes da partida (mando, descanso, aproveitamento
+  do time e do adversário, quanto o adversário costuma ceder do alvo). Nada do jogo-alvo entra nas variáveis, o que elimina
+  o vazamento de dados. O modo "mesmo jogo" existe para análise explicativa e remove as identidades exatas do box score.
+- **Antes dos rankings:** saem variáveis com vazamento, com o mesmo valor em ≥ 95% dos jogos e as que são combinação linear
+  exata de outras (por exemplo, REB = OREB + DREB), ficando a mais relacionada ao alvo.
+- **Seleção definitiva:** percorre o ranking híbrido aceitando apenas variáveis com |r| < 0,80 em relação às já escolhidas
+  e VIF ≤ 5.
+- **Validação temporal:** permutação, LASSO e a comparação final treinam em jogos anteriores e testam nos seguintes.
+- Para os 30 times de uma vez (seção 4), o ranking híbrido usa um perfil rápido, sem a importância por permutação. O
+  primeiro cálculo de cada alvo leva cerca de 15 s; depois fica em cache.
+
 ## Estrutura do código
 
 ```
@@ -109,9 +142,11 @@ nba_analysis/
     base.py                    # Project / NavGroup: metadados e menu de cada projeto
     exploratory/               # Projeto 1: rotas, qualidade, ausentes, outliers, gráficos e textos
     clustering/                # Projeto 2: conjuntos, algoritmos, perfis, avaliação, gráficos e textos
+    feature_selection/         # Projeto 3: tabelas por time/alvo, pré-tratamento, seleção, gráficos e textos
+      methods/                 # uma técnica de seleção por módulo (pearson.py, lasso.py, hybrid.py…)
   templates/
     base.html, home.html       # layout comum e página inicial
-    exploratory/, clustering/  # páginas de cada projeto
+    exploratory/, clustering/, feature_selection/  # páginas de cada projeto
   static/                      # CSS e JS
 tests/                         # testes automatizados
 ```

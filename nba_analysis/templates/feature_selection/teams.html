@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "feature_selection/_controls.html" as fs with context %}
+{% block title %}Comparação entre times{% endblock %}
+{% block content %}
+{{ m.page_header("4", "As variáveis independentes mudam de time para time",
+   "A mesma seleção repetida para os 30 times da NBA, com o mesmo alvo: quais variáveis são gerais e quais são específicas de
+   cada equipe (OBS-2 do enunciado).") }}
+
+<form class="controls" method="get">
+  {{ fs.common(m, team_label="Time em destaque") }}
+  {{ m.submit_fallback() }}
+  <p class="hint">O primeiro cálculo para cada alvo leva cerca de 15 s (30 times).</p>
+</form>
+
+<section class="section">
+  <div class="section-head"><h2>Resumo</h2><span class="section-tag">Alvo: {{ target_meta.label }}</span></div>
+  <div class="interpretation">
+    <h3>Interpretação</h3>
+    {{ m.paragraphs(texts) }}
+  </div>
+  <p class="table-note">Para os 30 times foi usado o perfil rápido do ranking híbrido: {{ fast_methods|join(', ') }} (sem a importância por
+    permutação, a mais lenta). Os rankings completos de um time estão na <a href="{{ url_for('feature_selection.explorer') }}?{{ fs.query() }}">seção 1</a>.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Variáveis gerais e específicas</h2><span class="section-tag">30 times</span></div>
+  {{ m.chart("chart-frequency", frequency) }}
+  {{ m.chart("chart-heatmap", heatmap) }}
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>TOP 5 de cada time e semelhança com {{ cross.teams[team] }}</h2><span class="section-tag">Índice de Jaccard</span></div>
+  <div class="table-wrap table-scroll">
+    <table class="data">
+      <thead><tr><th>Time</th><th>TOP 5 do ranking híbrido</th><th class="num">Jaccard com {{ team }}</th><th class="num">Em comum</th></tr></thead>
+      <tbody>
+        <tr class="highlight"><td><strong>{{ cross.teams[team] }}</strong></td><td>{% for f in cross.tops[team] %}{{ loop.index }}. {{ cross.labels[f] }}{{ ' · ' if not loop.last }}{% endfor %}</td><td class="num">1,00</td><td class="num">5</td></tr>
+        {% for other, score in similarity %}
+          <tr><td>{{ cross.teams[other] }}</td><td>{% for f in cross.tops[other] %}<span class="{{ 'shared' if f in cross.tops[team] }}">{{ loop.index }}. {{ cross.labels[f] }}</span>{{ ' · ' if not loop.last }}{% endfor %}</td>
+            <td class="num">{{ score|num }}</td><td class="num">{{ (cross.tops[other]|select('in', cross.tops[team])|list)|length }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="table-note">{{ jaccard_note }} Em negrito, variáveis compartilhadas com o time em destaque.</p>
+</section>
+{% endblock %}
