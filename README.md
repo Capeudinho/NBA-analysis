@@ -46,7 +46,8 @@ O repositório já inclui `render.yaml` e `Procfile`. No [Render](https://render
 apontando para este repositório; o serviço usa `pip install -r requirements.txt` no build e
 `gunicorn app:app` para iniciar. Qualquer plataforma compatível com `Procfile` (Railway, Heroku, Fly.io) também funciona.
 A porta é lida da variável de ambiente `PORT`, e `/saude` responde um JSON de verificação (útil para monitores de
-disponibilidade).
+disponibilidade). O servidor usa um único processo com 4 threads (os resultados em cache são compartilhados e a memória
+cabe no plano gratuito) e tempo limite de 300 s, porque o primeiro cálculo de algumas páginas é pesado em máquinas lentas.
 
 ## Projeto 1 · Análise exploratória
 
@@ -122,8 +123,11 @@ Decisões do Projeto 3:
 - **Seleção definitiva:** percorre o ranking híbrido aceitando apenas variáveis com |r| < 0,80 em relação às já escolhidas
   e VIF ≤ 5.
 - **Validação temporal:** permutação, LASSO e a comparação final treinam em jogos anteriores e testam nos seguintes.
-- Para os 30 times de uma vez (seção 4), o ranking híbrido usa um perfil rápido, sem a importância por permutação. O
-  primeiro cálculo de cada alvo leva cerca de 15 s; depois fica em cache.
+- Para os 30 times de uma vez (seção 4), o ranking híbrido usa um perfil rápido, sem a importância por permutação. Esse
+  cálculo leva cerca de 15 s numa máquina de 4 núcleos e estouraria o tempo limite de um servidor pequeno, então os
+  resultados de todas as combinações de alvo, enquadramento e janela vêm pré-calculados em
+  `data/cache/feature_selection_cross_team.json`. Depois de alterar os métodos, regenere com
+  `python -m nba_analysis.projects.feature_selection.precompute` (cerca de 30 min).
 
 ## Estrutura do código
 

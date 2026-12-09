@@ -297,3 +297,23 @@ def test_selection_works_for_any_team():
 def test_methods_have_criteria_tables():
     for method in METHODS.values():
         assert method.criteria and method.formula and method.limitations
+
+
+def test_cross_team_page_reads_precomputed_cache():
+    fs_selection.cross_team.cache_clear()
+    cross = fs_selection.cross_team("points", "next", "5")
+    assert cross["source"] == "cache"
+    assert len(cross["tops"]) == 30 and all(len(top) == 5 for top in cross["tops"].values())
+
+
+def test_cross_team_cache_matches_live_computation():
+    entry = fs_selection._cross_team_cache()[fs_selection.cache_key("assists", "next", "5", 5)]
+    live = fs_selection.compute_cross_team("assists", "next", "5", 5)
+    assert entry["tops"] == live["tops"], "cache outdated: run python -m nba_analysis.projects.feature_selection.precompute"
+
+
+def test_every_cross_team_combination_is_cached():
+    from nba_analysis.projects.feature_selection.precompute import combinations
+
+    cache = fs_selection._cross_team_cache()
+    assert all(fs_selection.cache_key(t, m, w, 5) in cache for t, m, w in combinations())
