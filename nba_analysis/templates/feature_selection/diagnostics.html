@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "feature_selection/_controls.html" as fs with context %}
+{% block title %}Problemas e tratamento{% endblock %}
+{% block content %}
+{{ m.page_header("3", "Problemas que comprometem a seleção — e como foram tratados",
+   "Não basta encontrar as variáveis mais importantes: é preciso verificar multicolinearidade, redundância, vazamento de dados,
+   overfitting, variáveis irrelevantes, baixa variabilidade, outliers, dados ausentes, assimetria, instabilidade, escalas
+   diferentes e viés de seleção.") }}
+
+<form class="controls" method="get">
+  {{ fs.common(m) }}
+  {{ m.submit_fallback() }}
+</form>
+{{ fs.context_line(frame, target_meta, window_text, mode) }}
+
+<section class="section">
+  <div class="section-head"><h2>Checklist "sempre verifique"</h2><span class="section-tag">{{ checks|length }} verificações</span></div>
+  {{ m.paragraphs(summary) }}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Problema</th><th>Como foi verificado</th><th>Resultado</th><th>Situação</th><th>Tratamento</th><th>Variáveis envolvidas</th></tr></thead>
+      <tbody>
+        {% for c in checks %}
+          <tr><td><strong>{{ c.problem }}</strong></td><td>{{ c.check }}</td><td>{{ c.result }}</td><td>{{ fs.status_badge(c.status) }}</td>
+            <td>{{ c.treatment }}</td><td class="table-note">{{ c.features|join(', ') or '—' }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Variáveis redundantes, inadequadas ou problemáticas</h2><span class="section-tag">Por quê? Como tratadas?</span></div>
+  <h3>Inadequadas — removidas antes da seleção</h3>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Variável</th><th>Problema</th><th>Por quê</th><th>Tratamento</th></tr></thead>
+      <tbody>
+        {% for r in removed %}<tr><td><strong>{{ labels[r.feature] }}</strong><br><span class="table-note">{{ long_labels[r.feature] }}</span></td><td>{{ r.stage }}</td><td>{{ r.reason }}</td><td>Excluída do conjunto de candidatas.</td></tr>
+        {% else %}<tr><td colspan="4">Nenhuma variável inadequada neste caso.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <h3>Redundantes — pares com |r| ≥ 0,80</h3>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Variável A</th><th>Variável B</th><th class="num">|r|</th><th>Tratamento na seleção definitiva</th></tr></thead>
+      <tbody>
+        {% for a, b, value in pairs %}
+          {% set keep = a if hybrid_table.loc[a, 'rank'] < hybrid_table.loc[b, 'rank'] else b %}
+          <tr><td>{{ labels[a] }}</td><td>{{ labels[b] }}</td><td class="num">{{ value|num }}</td>
+            <td>Mantida apenas {{ labels[keep] }} (melhor posição no híbrido){% if keep not in final.features %}, se chegar à seleção{% endif %}.</td></tr>
+        {% else %}<tr><td colspan="4">Nenhum par de variáveis redundantes.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <h3>Problemáticas — multicolinearidade severa e baixa estabilidade</h3>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Variável</th><th class="num">VIF inicial</th><th class="num">Estabilidade no TOP 5</th><th class="num">Posição no híbrido</th><th>Na seleção definitiva?</th></tr></thead>
+      <tbody>
+        {% for f in hybrid_table.index %}
+          {% set v = vif.table.loc[f, 'vif_initial'] %}
+          {% set s = stability.loc[f, 'mean'] %}
+          {% if v > 10 or (hybrid_table.loc[f, 'rank'] <= 10 and s < 50) %}
+            <tr><td><strong>{{ labels[f] }}</strong></td><td class="num {{ 'hit' if v > 10 }}">{{ v|num(1) }}</td><td class="num {{ 'hit' if s < 50 }}">{{ s|pct(0) }}</td>
+              <td class="num">{{ hybrid_table.loc[f, 'rank']|int }}º</td><td>{{ 'Sim' if f in final.features else 'Não' }}</td></tr>
+          {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="table-note">Lista as variáveis com VIF &gt; 10 ou que estão no TOP 10 do híbrido mas aparecem no TOP 5 em menos da metade das reamostragens.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Evidências gráficas</h2><span class="section-tag">Multicolinearidade, overfitting e estabilidade</span></div>
+  {{ m.chart("chart-corr", corr_chart) }}
+  {{ m.chart("chart-vif", vif_chart, "Linhas verticais em VIF = 5 (pontilhada) e VIF = 10 (tracejada); escala logarítmica.") }}
+  {{ m.chart("chart-curve", curve_chart) }}
+  {{ m.chart("chart-stability", stability_chart) }}
+</section>
+{% endblock %}

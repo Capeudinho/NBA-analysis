@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "feature_selection/_controls.html" as fs with context %}
+{% block title %}{{ method.label }}{% endblock %}
+{% block content %}
+{{ m.page_header("2", "Critérios de cada técnica",
+   "Escolha a técnica: a página mostra a tabela de critérios internos que ela usa para definir a TOP 1, a TOP 5 e a TOP 10, o
+   resultado completo para o time e o alvo escolhidos, a matemática e as limitações.") }}
+
+<form class="controls" method="get">
+  <label>Técnica
+    <select name="method">{{ m.options(method_choices, method_key) }}</select>
+  </label>
+  {{ fs.common(m) }}
+  <label>Destacar
+    <select name="top">{{ m.options(top_choices, top) }}</select>
+  </label>
+  {{ m.submit_fallback() }}
+</form>
+{{ fs.context_line(frame, target_meta, window_text, mode) }}
+
+<section class="section">
+  <div class="section-head"><h2>{{ method.label }}</h2><span class="section-tag">{{ method.category }}</span></div>
+  <p>{{ method.summary }}</p>
+  <div class="formula">{{ method.formula|safe }}</div>
+  <div class="grid-2">
+    <div class="table-wrap">
+      <table class="data">
+        <caption>Tabela de critérios da técnica</caption>
+        <thead><tr><th>Critério</th><th>Regra</th></tr></thead>
+        <tbody>{% for name, rule in method.criteria %}<tr><td><strong>{{ name }}</strong></td><td>{{ rule }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table class="data">
+        <caption>Como as posições foram definidas neste resultado</caption>
+        <thead><tr><th>Posição</th><th>Variável</th><th>Valor do critério</th></tr></thead>
+        <tbody>
+          {% for c in cutoffs %}<tr><td><strong>TOP {{ c.position }}</strong>{% if c.position > 1 %} (corte){% endif %}</td><td>{{ c.feature }}</td><td>{{ c.detail }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      <p class="table-note">A linha "TOP k (corte)" mostra a variável na posição k: uma variável entra no TOP k se o seu valor do critério for pelo menos tão bom quanto esse.</p>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Resultado completo</h2><span class="section-tag">{{ result.table|length }} candidatas</span></div>
+  {{ m.chart("chart-bar", bar_chart) }}
+  <div class="table-wrap table-scroll">
+    <table class="data">
+      <thead><tr><th class="num">Posição</th><th>Variável</th>{% for col, header, kind in columns %}<th class="{{ '' if kind in ('text', 'bool') else 'num' }}">{{ header }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for f, row in result.table.iterrows() %}
+          <tr class="{{ 'highlight' if row['rank'] <= top }}"><td class="num"><strong>{{ row['rank']|int }}º</strong></td>
+            <td><strong>{{ labels[f] }}</strong><br><span class="table-note">{{ long_labels[f] }}</span></td>
+            {% for col, header, kind in columns %}<td class="{{ '' if kind in ('text', 'bool') else 'num' }}">{{ fs.fmt(row[col], kind) }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if path_chart %}{{ m.chart("chart-path", path_chart) }}{% endif %}
+  {{ m.chart("chart-relation", relation_chart, "Relação entre a TOP 1 desta técnica (" ~ labels[top_feature] ~ ") e o alvo, jogo a jogo.") }}
+  <div class="interpretation">
+    <h3>Interpretação</h3>
+    {{ m.paragraphs(summary) }}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Limitações da técnica</h2><span class="section-tag">Leitura crítica</span></div>
+  <ul class="tight">{% for item in method.limitations %}<li>{{ item }}</li>{% endfor %}</ul>
+  <p>Nenhuma técnica sozinha encontra as "melhores" variáveis: a escolha depende do objetivo, dos dados, do algoritmo e do
+    critério de avaliação. Por isso o sistema combina as técnicas no
+    <a href="{{ url_for('feature_selection.explorer') }}?{{ fs.query() }}">ranking híbrido</a>, em que fica à frente a variável que
+    aparece consistentemente nas primeiras posições em métodos de naturezas diferentes.</p>
+</section>
+{% endblock %}

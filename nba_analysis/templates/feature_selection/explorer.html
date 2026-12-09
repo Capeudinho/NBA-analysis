@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "feature_selection/_controls.html" as fs with context %}
+{% block title %}Rankings por time e alvo{% endblock %}
+{% block content %}
+{{ m.page_header("1", "Rankings de variáveis por time e alvo",
+   "Escolha o time, a variável alvo e os métodos a comparar. O sistema apresenta o ranking de cada técnica, o TOP 3, TOP 5 e
+   TOP 10, o ranking híbrido e a seleção definitiva de variáveis independentes para aquele time e aquele alvo.") }}
+
+<form class="controls controls-static" method="get">
+  {{ fs.common(m) }}
+  <label>Tamanho da seleção
+    <select name="top">{{ m.options(top_choices, top) }}</select>
+  </label>
+  <fieldset class="method-picker">
+    <legend>Métodos no ranking híbrido</legend>
+    {% for key in all_methods %}
+      <label class="check"><input type="checkbox" name="methods" value="{{ key }}" {{ 'checked' if key in chosen }}> {{ methods[key].short }}</label>
+    {% endfor %}
+  </fieldset>
+  <button type="submit" class="button">Atualizar</button>
+</form>
+{{ fs.context_line(frame, target_meta, window_text, mode) }}
+
+<section class="section">
+  <div class="objective-card objective-wide">
+    <p class="eyebrow">Objetivo: {{ 'prever' if mode == 'next' else 'explicar' }} {{ target_meta.label|lower }} {{ 'do próximo jogo' if mode == 'next' else 'no mesmo jogo' }} — {{ frame.team_name }}</p>
+    <div class="target-box"><strong>{{ target_meta.abbr }}</strong><span>Variável dependente (Y)</span></div>
+    <p class="eyebrow">Variáveis independentes selecionadas (X)</p>
+    <ul class="feature-chips">
+      {% for f in final.features %}<li title="{{ long_labels[f] }}"><strong>{{ labels[f] }}</strong><span>{{ long_labels[f] }}</span></li>{% endfor %}
+    </ul>
+    <p class="table-note">Seleção definitiva de {{ final.features|length }} variáveis: ranking híbrido de {{ chosen|length }} métodos, sem redundância (|r| &lt; 0,80) e com VIF ≤ 5.</p>
+  </div>
+</section>
+
+<section class="section" id="preparacao">
+  <div class="section-head"><h2>Preparação do conjunto de candidatas</h2><span class="section-tag">{{ analysis.pool.features|length }} candidatas</span></div>
+  <div class="grid-2">
+    {{ m.chart("chart-pipeline", pipeline_chart, size="compact") }}
+    <div class="table-wrap">
+      <table class="data">
+        <caption>Variáveis retiradas antes dos rankings</caption>
+        <thead><tr><th>Variável</th><th>Etapa</th><th>Motivo</th></tr></thead>
+        <tbody>
+          {% for r in analysis.pool.removed %}<tr><td><strong>{{ labels[r.feature] }}</strong></td><td>{{ r.stage }}</td><td>{{ r.reason }}</td></tr>
+          {% else %}<tr><td colspan="3">Nenhuma variável precisou ser retirada.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <p class="table-note">{{ frame.rows_dropped }} jogo(s) iniciais sem histórico suficiente foram descartados{% if frame.imputed %}; valores pré-jogo imputados:
+    {% for k, v in frame.imputed.items() %}{{ labels[k] }} ({{ v }}){{ ', ' if not loop.last }}{% endfor %}{% endif %}. Detalhes na <a href="{{ url_for('feature_selection.diagnostics') }}?{{ fs.query() }}">seção 3</a>.</p>
+</section>
+
+<section class="section" id="ranking">
+  <div class="section-head"><h2>Ranking por método e ranking híbrido</h2><span class="section-tag">Posição 1 = mais importante</span></div>
+  <div class="table-wrap table-scroll">
+    <table class="data rank-table">
+      <thead>
+        <tr><th>Variável</th>
+          {% for key in chosen %}<th class="num"><a href="{{ url_for('feature_selection.methods_page') }}?{{ fs.query({'method': key, 'top': top}) }}">{{ methods[key].short }}</a></th>{% endfor %}
+          <th class="num">Posição média</th><th class="num">Votos TOP 5</th><th class="num">Híbrido</th></tr>
+      </thead>
+      <tbody>
+        {% for f in hybrid_table.index %}
+          {% set h = hybrid_table.loc[f] %}
+          <tr class="{{ 'highlight' if f in final.features }}">
+            <td><strong>{{ labels[f] }}</strong><br><span class="table-note">{{ long_labels[f] }}</span></td>
+            {% for key in chosen %}
+              {% set r = ranks.loc[f, key] %}
+              <td class="num rank-cell {{ 'rank-top3' if r <= 3 else ('rank-top5' if r <= 5 else ('rank-top10' if r <= 10 else '')) }}">{{ r|int }}</td>
+            {% endfor %}
+            <td class="num">{{ h.mean_rank|num }}</td><td class="num">{{ h.votes|int }}</td><td class="num"><strong>{{ h['rank']|int }}º</strong></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="table-note"><span class="rank-legend rank-top3">TOP 3</span> <span class="rank-legend rank-top5">TOP 5</span>
+    <span class="rank-legend rank-top10">TOP 10</span> · Linhas destacadas = seleção definitiva · Clique no nome de um método para ver a tabela de critérios.</p>
+  {{ m.chart("chart-consistency", consistency_chart) }}
+</section>
+
+<section class="section" id="tops">
+  <div class="section-head"><h2>TOP 3, TOP 5 e TOP 10 de cada método</h2><span class="section-tag">{{ frame.team_name }} · {{ target_meta.abbr }}</span></div>
+  <div class="top-cards">
+    {% for key in all_methods + ['hybrid'] %}
+      <article class="top-card {{ 'top-card-hybrid' if key == 'hybrid' }} {{ 'top-card-off' if key not in chosen and key != 'hybrid' }}">
+        <h3>{% if key == 'hybrid' %}Ranking híbrido{% else %}<a href="{{ url_for('feature_selection.methods_page') }}?{{ fs.query({'method': key, 'top': top}) }}">{{ methods[key].short }}</a>{% endif %}</h3>
+        <ol>
+          {% for name in tops[key][10] %}
+            <li class="{{ 'cut3' if loop.index == 3 else ('cut5' if loop.index == 5 else '') }}">{{ name }}</li>
+          {% endfor %}
+        </ol>
+        {% if key not in chosen and key != 'hybrid' %}<p class="table-note">Fora do híbrido{% if key == 'vif' %} (VIF não mede relevância){% endif %}.</p>{% endif %}
+      </article>
+    {% endfor %}
+  </div>
+  <p class="table-note">Traço contínuo após a 3ª posição (fim do TOP 3) e tracejado após a 5ª (fim do TOP 5); a lista vai até o TOP 10.</p>
+</section>
+
+<section class="section" id="validacao">
+  <div class="section-head"><h2>Qual conjunto prevê melhor?</h2><span class="section-tag">Validação fora da amostra</span></div>
+  {{ m.chart("chart-eval", evaluation_chart) }}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Conjunto</th><th class="num">Variáveis</th><th class="num">MAE</th><th class="num">RMSE</th><th class="num">R²</th><th>Variáveis do conjunto</th></tr></thead>
+      <tbody>
+        {% for r in evaluation %}
+          <tr class="{{ 'highlight' if r.kind == 'final' }}"><td><strong>{{ r.label }}</strong></td><td class="num">{{ r.features|length }}</td>
+            <td class="num">{{ r.mae|num }}</td><td class="num">{{ r.rmse|num }}</td><td class="num">{{ r.r2|num }}</td>
+            <td class="table-note">{% for f in r.features[:10] %}{{ labels[f] }}{{ ', ' if not loop.last }}{% endfor %}{% if r.features|length > 10 %} …{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="table-note">MAE e RMSE na unidade do alvo ({{ target_meta.unit }}). Validação em janela crescente: cada modelo (Ridge, α = 1, variáveis
+    padronizadas no treino) é treinado nos jogos anteriores e testado nos seguintes, sem nunca ver o futuro.</p>
+</section>
+
+<section class="section" id="interpretacao">
+  <div class="section-head"><h2>Interpretação</h2><span class="section-tag">Análise crítica</span></div>
+  <div class="interpretation">
+    <h3>Leitura dos resultados</h3>
+    {{ m.paragraphs(texts) }}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% macro common(m, show_team=True, team_label="Time") -%}
+  {% if show_team %}
+    <label>{{ team_label }}
+      <select name="team">
+        {% for group, items in team_groups %}
+          <optgroup label="{{ group }}">
+            {% for code, name in items %}<option value="{{ code }}" {{ 'selected' if code == team }}>{{ name }}</option>{% endfor %}
+          </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+  {% endif %}
+  <label>Variável alvo (Y)
+    <select name="target">{{ m.options(target_choices, target) }}</select>
+  </label>
+  <label>Enquadramento
+    <select name="mode">
+      <option value="next" {{ 'selected' if mode == 'next' }}>Próximo jogo (previsão)</option>
+      <option value="same" {{ 'selected' if mode == 'same' }}>Mesmo jogo (explicativo)</option>
+    </select>
+  </label>
+  {% if mode == 'next' %}
+    <label>Janela das variáveis
+      <select name="window">{{ m.options(window_choices, window) }}</select>
+    </label>
+  {% else %}
+    <input type="hidden" name="window" value="{{ window }}">
+  {% endif %}
+{%- endmacro %}
+
+{% macro query(extra={}) -%}
+  team={{ team }}&target={{ target }}&mode={{ mode }}&window={{ window }}{% for k, v in extra.items() %}&{{ k }}={{ v }}{% endfor %}
+{%- endmacro %}
+
+{% macro context_line(frame, target_meta, window_text, mode) -%}
+  <p class="context-line">
+    <strong>{{ frame.team_name }}</strong> · alvo: <strong>{{ target_meta.label }} ({{ target_meta.abbr }})</strong> ·
+    {% if mode == 'next' %}previsão do próximo jogo com {{ window_text|lower }}{% else %}análise explicativa no mesmo jogo{% endif %} ·
+    {{ frame.n }} jogos analisados
+  </p>
+{%- endmacro %}
+
+{% macro fmt(value, kind) -%}
+  {%- if kind == 'num' -%}{{ value|num }}
+  {%- elif kind == 'num1' -%}{{ value|num(1) }}
+  {%- elif kind == 'num3' -%}{{ value|num(3) }}
+  {%- elif kind == 'num4' -%}{{ value|num(4) }}
+  {%- elif kind == 'pval' -%}{{ value|pval }}
+  {%- elif kind == 'pct' -%}{{ value|pct }}
+  {%- elif kind == 'int' -%}{{ value|int }}
+  {%- elif kind == 'bool' -%}{% if value %}<span class="badge badge-info">Sim</span>{% else %}<span class="table-note">Não</span>{% endif %}
+  {%- else -%}{{ value }}{%- endif -%}
+{%- endmacro %}
+
+{% macro status_badge(status) -%}
+  {% if status == 'ok' %}<span class="badge badge-ok">Não ocorre</span>
+  {% elif status == 'tratado' %}<span class="badge badge-info">Tratado</span>
+  {% elif status == 'atenção' %}<span class="badge badge-warn">Atenção</span>
+  {% else %}<span class="badge badge-muted">Info</span>{% endif %}
+{%- endmacro %}

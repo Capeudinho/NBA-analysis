@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}Contextualização{% endblock %}
+{% block content %}
+{{ m.page_header("0", "Seleção de variáveis: quais independentes usar para cada alvo?",
+   "Antes de treinar modelos de aprendizado de máquina é preciso decidir quais variáveis independentes (X) explicam a
+   variável alvo (Y). Este projeto implementa oito técnicas como módulos independentes, combina-as num ranking híbrido e
+   verifica os problemas que podem comprometer a seleção — para qualquer um dos " ~ team_count ~ " times e qualquer estatística alvo.") }}
+
+<section class="section">
+  <div class="section-head"><h2>Variável dependente e variáveis independentes</h2><span class="section-tag">Contextualização</span></div>
+  <div class="objective-grid">
+    <div class="objective-card">
+      <p class="eyebrow">Objetivo: prever os pontos do próximo jogo</p>
+      <div class="target-box"><strong>PTS</strong><span>Variável dependente (Y)</span></div>
+      <p class="table-note">Variáveis independentes (X) candidatas: desempenho recente do time (FGM, FGA, FG_PCT, FG3M, AST, TOV…),
+        mando de quadra, descanso e o que o adversário costuma ceder.</p>
+    </div>
+    <div class="objective-card">
+      <p class="eyebrow">Objetivo: prever as assistências do próximo jogo</p>
+      <div class="target-box"><strong>AST</strong><span>Variável dependente (Y)</span></div>
+      <p class="table-note">O conjunto de independentes muda: o que explica assistências (cestas convertidas, ritmo, estilo) não é
+        necessariamente o que explica pontos.</p>
+    </div>
+  </div>
+  <ul class="tight">
+    <li><strong>A escolha não pode ser aleatória</strong> (OBS-1): cada variável selecionada passa por critérios explícitos, exibidos
+      na seção 2 para cada técnica.</li>
+    <li><strong>As independentes mudam de time para time</strong> (OBS-2), mesmo para o mesmo alvo: a seção 4 repete a seleção nos
+      30 times e mostra as diferenças.</li>
+  </ul>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Enquadramento: prever o próximo jogo sem vazamento de dados</h2><span class="section-tag">Decisão metodológica</span></div>
+  <p>Usar as estatísticas do <em>mesmo</em> jogo para "prever" os pontos seria trapaça: PTS = 2·FGM + FG3M + FTM, então FGM, FG3M e
+    FTM revelam o alvo (vazamento de dados). Por isso o sistema oferece dois enquadramentos:</p>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Enquadramento</th><th>Variáveis independentes</th><th>Uso</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Próximo jogo</strong> (padrão)</td><td>Médias das estatísticas do time nos jogos <em>anteriores</em> (janela escolhida pelo
+          usuário: {% for key, text in windows.items() %}{{ text|lower }}{{ ', ' if not loop.last }}{% endfor %}) + contexto conhecido antes do jogo:
+          {% for key, meta in context_vars.items() %}{{ meta.label|lower }}{{ ', ' if not loop.last }}{% endfor %}.</td>
+          <td>Previsão real: nada do jogo-alvo entra nas variáveis. É o enquadramento do enunciado ("prever pontos do próximo jogo").</td></tr>
+        <tr><td><strong>Mesmo jogo</strong></td><td>As outras estatísticas da mesma partida, depois de remover as identidades exatas que revelam o alvo.</td>
+          <td>Análise explicativa: mostra como o alvo se forma, mas não serve para prever antes do jogo.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <details class="theory">
+    <summary>Identidades do box score removidas no modo "mesmo jogo"</summary>
+    <div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Alvo</th><th>Variáveis removidas</th><th>Identidade</th></tr></thead>
+          <tbody>
+            {% for key, item in identities.items() %}
+              <tr><td>{{ stats[key].label }} ({{ stats[key].abbr }})</td><td>{% for v in item.vars %}{{ stats[v].abbr }}{{ ', ' if not loop.last }}{% endfor %}</td><td>{{ item.rule }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p>Além disso, qualquer variável com |r| ≥ 0,95 com o alvo no mesmo jogo é removida como suspeita de vazamento.</p>
+    </div>
+  </details>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Variáveis candidatas</h2><span class="section-tag">{{ stats|length }} estatísticas + {{ context_vars|length }} de contexto</span></div>
+  <div class="grid-2">
+    <div class="table-wrap">
+      <table class="data">
+        <caption>Estatísticas do time (alvos possíveis e, no passado, candidatas)</caption>
+        <thead><tr><th>Sigla</th><th>Variável</th><th>Unidade</th></tr></thead>
+        <tbody>{% for key, meta in stats.items() %}<tr><td><code>{{ meta.abbr }}</code></td><td>{{ meta.label }}</td><td>{{ meta.unit }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    <div>
+      <div class="table-wrap">
+        <table class="data">
+          <caption>Contexto conhecido antes do jogo</caption>
+          <thead><tr><th>Sigla</th><th>Variável</th><th>Unidade</th></tr></thead>
+          <tbody>{% for key, meta in context_vars.items() %}<tr><td><code>{{ meta.abbr }}</code></td><td>{{ meta.label }}</td><td>{{ meta.unit }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      <div class="table-wrap">
+        <table class="data">
+          <caption>Colunas da base que nunca são candidatas</caption>
+          <thead><tr><th>Coluna</th><th>Motivo</th></tr></thead>
+          <tbody>{% for col, reason in excluded %}<tr><td><code>{{ col }}</code></td><td>{{ reason }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <p class="table-note">PTS sofridos (OPP_PTS) e saldo (PLUS_MINUS) são derivados juntando as duas linhas de cada partida. As siglas das
+    variáveis de desempenho recente ganham um sufixo com a janela: <code>_m5</code> = média dos 5 jogos anteriores, <code>_ant</code> = jogo
+    anterior, <code>_temp</code> = média da temporada até o jogo.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>As técnicas (módulos independentes)</h2><span class="section-tag">Cinco famílias do enunciado</span></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Técnica</th><th>Família</th><th>O que mede</th><th>Critério do ranking</th></tr></thead>
+      <tbody>
+        {% for key, method in methods.items() %}
+          <tr><td><a href="{{ url_for('feature_selection.methods_page', method=key) }}"><strong>{{ method.label }}</strong></a><br><code class="table-note">methods/{{ key }}.py</code></td>
+            <td>{{ method.category }}</td><td>{{ method.summary }}</td><td>{{ method.score_label }}</td></tr>
+        {% endfor %}
+        <tr><td><strong>{{ hybrid.label }}</strong><br><code class="table-note">methods/hybrid.py</code></td><td>{{ hybrid.category }}</td><td>{{ hybrid.summary }}</td><td>{{ hybrid.score_label }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Como a seleção é feita</h2><span class="section-tag">Pipeline</span></div>
+  <ol class="tight">
+    <li><strong>Montagem da tabela</strong> do time escolhido, em ordem cronológica (um jogo por linha).</li>
+    <li><strong>Tratamento prévio:</strong> remoção de variáveis com vazamento, com baixa variabilidade e que são combinação linear exata de outras.</li>
+    <li><strong>Rankings individuais:</strong> cada técnica ordena as candidatas pelo seu próprio critério.</li>
+    <li><strong>Ranking híbrido:</strong> média das posições nos métodos escolhidos pelo usuário.</li>
+    <li><strong>Seleção definitiva:</strong> percorre o híbrido aceitando só variáveis não redundantes (|r| &lt; 0,80) e com VIF ≤ 5.</li>
+    <li><strong>Validação:</strong> erro de previsão em jogos que o modelo não viu, comparando os TOP N de cada método, o híbrido e a seleção definitiva.</li>
+  </ol>
+  <h3>Seleção de variáveis ≠ redução de dimensionalidade</h3>
+  <p>A seleção escolhe um <strong>subconjunto das variáveis originais</strong> (que continuam interpretáveis: "assistências nos últimos
+    5 jogos"). A redução de dimensionalidade, como a PCA, <strong>cria variáveis novas</strong> combinando todas as originais
+    (componente = 0,4·PTS + 0,3·FGM − …): reduz o número de colunas, mas não descarta nenhuma variável original nem diz quais
+    importam. Por isso a PCA não foi usada aqui como método de seleção.</p>
+  <p><a class="button" href="{{ url_for('feature_selection.explorer') }}">Começar pelos rankings →</a></p>
+</section>
+{% endblock %}

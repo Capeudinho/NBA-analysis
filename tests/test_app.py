@@ -215,3 +215,85 @@ def test_team_level_evolution_assigns_every_team_each_month():
     months = len(evolution["months"])
     totals = [sum(series[i] for series in evolution["series"].values()) for i in range(months)]
     assert totals == [30] * months
+
+
+# ----------------------------------------------------------------------------
+# Projeto 3 — feature selection
+# ----------------------------------------------------------------------------
+
+from nba_analysis.projects.feature_selection import dataset as fs_dataset  # noqa: E402
+from nba_analysis.projects.feature_selection import preprocessing as fs_pre  # noqa: E402
+from nba_analysis.projects.feature_selection import selection as fs_selection  # noqa: E402
+from nba_analysis.projects.feature_selection.methods import DEFAULT_HYBRID, METHODS, MODULES  # noqa: E402
+
+FS_PAGES = [
+    "/projeto-3/",
+    "/projeto-3/selecao",
+    "/projeto-3/selecao?team=BOS&target=assists&mode=next&window=season&top=10&methods=pearson&methods=lasso",
+    "/projeto-3/selecao?team=PHX&target=rebounds&mode=same&top=3",
+    "/projeto-3/metodos?method=significance",
+    "/projeto-3/metodos?method=lasso&team=LAL&target=three_pointers_made&window=1",
+    "/projeto-3/diagnostico",
+    "/projeto-3/relatorio?team=DEN&target=turnovers",
+    "/projeto-3/selecao?team=XXX&target=yyy&mode=zzz&window=7&top=99&methods=nope",
+]
+
+
+@pytest.mark.parametrize("url", FS_PAGES)
+def test_feature_selection_pages_render(client, url):
+    assert client.get(url).status_code == 200
+
+
+def test_next_game_features_use_only_previous_games():
+    frame = fs_dataset.build("NYK", "points", "next", "1")
+    games = fs_dataset.enriched_games()
+    nyk = games[games["team"] == "NYK"].sort_values("game_date").reset_index(drop=True)
+    # With a 1-game window, the feature of row i is the value of game i - 1 (never the game itself).
+    shifted = nyk["points"].shift(1).dropna().reset_index(drop=True)
+    assert np.allclose(frame.X["points_prev"].to_numpy(), shifted.to_numpy()[-len(frame.X):])
+    assert "points" not in frame.X.columns
+
+
+def test_same_game_mode_removes_box_score_identities():
+    pool = fs_pre.build_pool("NYK", "points", "same", "5")
+    removed = {r["feature"] for r in pool.removed if r["stage"] == "Vazamento de dados"}
+    assert {"field_goals_made", "three_pointers_made", "free_throws_made", "plus_minus"} <= removed
+
+
+def test_pool_has_no_exact_linear_dependence():
+    pool = fs_pre.build_pool("PHX", "assists", "next", "5")
+    assert np.isfinite(fs_pre.vif_table(pool.X)).all()
+
+
+def test_every_method_ranks_every_candidate():
+    analysis = fs_selection.analyse("NYK", "points", "next", "5")
+    n = len(analysis.pool.features)
+    for key in MODULES:
+        ranks = analysis.results[key].table["rank"]
+        assert len(ranks) == n and ranks.min() == 1 and ranks.max() <= n
+        assert set(analysis.results[key].table.index) == set(analysis.pool.features)
+
+
+def test_hybrid_and_final_selection_are_consistent():
+    analysis = fs_selection.analyse("NYK", "points", "next", "5")
+    hybrid_table, ranks = fs_selection.hybrid_ranking(analysis, DEFAULT_HYBRID)
+    assert list(ranks.columns) == DEFAULT_HYBRID
+    assert hybrid_table["mean_rank"].is_monotonic_increasing or hybrid_table["rank"].is_monotonic_increasing
+    final = fs_selection.final_selection(analysis, hybrid_table, 5)
+    X = analysis.pool.X[final["features"]]
+    assert len(final["features"]) <= 5
+    assert (X.corr().abs().where(~np.eye(len(X.columns), dtype=bool)).max().max() < 0.8) or len(X.columns) < 2
+    assert (final["vif"] <= 5 + 1e-9).all()
+
+
+def test_selection_works_for_any_team():
+    teams = [code for code, _ in fs_dataset.team_choices()]
+    assert len(teams) == 30
+    for team in ("ATL", "UTA"):
+        analysis = fs_selection.analyse(team, "steals", "next", "3", fast=True)
+        assert analysis.frame.team == team and analysis.frame.n > 50
+
+
+def test_methods_have_criteria_tables():
+    for method in METHODS.values():
+        assert method.criteria and method.formula and method.limitations

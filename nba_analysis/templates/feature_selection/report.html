@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "feature_selection/_controls.html" as fs with context %}
+{% block title %}Relatório técnico{% endblock %}
+{% block content %}
+{{ m.page_header("5", "Relatório técnico e justificativa",
+   "Critérios matemáticos utilizados, resultados, decisões do grupo e limitações. O resumo de resultados acompanha o time e o
+   alvo escolhidos.") }}
+
+<form class="controls" method="get">
+  {{ fs.common(m) }}
+  {{ m.submit_fallback() }}
+</form>
+{{ fs.context_line(frame, target_meta, window_text, mode) }}
+
+<section class="section">
+  <div class="section-head"><h2>1. Objetivo e enquadramento</h2><span class="section-tag">Decisões</span></div>
+  <ul class="tight">
+    <li><strong>Problema:</strong> escolher as variáveis independentes para prever uma estatística alvo de um time, antes de treinar modelos
+      de aprendizado de máquina. O usuário escolhe o time (qualquer um dos 30) e o alvo (qualquer uma das 20 estatísticas).</li>
+    <li><strong>Enquadramento padrão — próximo jogo:</strong> as variáveis usam só jogos anteriores (médias móveis deslocadas) e contexto
+      pré-jogo; justificativa: é o objetivo descrito no enunciado e elimina vazamento por construção.</li>
+    <li><strong>Unidade de análise:</strong> jogos de um único time, em ordem cronológica — atende à OBS-2 (as variáveis podem mudar por time).</li>
+    <li><strong>Validação temporal:</strong> todo método que treina modelo (permutação, LASSO, avaliação final) treina no passado e testa no futuro,
+      com janelas que sempre usam ao menos metade da temporada no treino.</li>
+    <li><strong>Reprodutibilidade:</strong> random_state = 42 em tudo que tem aleatoriedade.</li>
+  </ul>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>2. Pipeline aplicado a {{ frame.team_name }} · {{ target_meta.abbr }}</h2><span class="section-tag">Tratamento antes da seleção</span></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Etapa</th><th class="num">Variáveis restantes</th></tr></thead>
+      <tbody>{% for stage, count in pipeline.items() %}<tr><td>{{ stage }}</td><td class="num">{{ count }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <p>{{ frame.rows_total }} jogos do time; {{ frame.rows_dropped }} descartados por falta de histórico; {{ frame.n }} usados. Variáveis retiradas:
+    {% for r in analysis.pool.removed %}{{ labels[r.feature] }} ({{ r.stage|lower }}){{ ', ' if not loop.last else '.' }}{% else %}nenhuma.{% endfor %}</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>3. Critérios matemáticos de cada técnica</h2><span class="section-tag">Fórmulas e regras de ranking</span></div>
+  {% for key, method in methods.items() %}
+    <details class="theory" {{ 'open' if loop.first }}>
+      <summary>{{ method.label }} — {{ method.category }}</summary>
+      <div>
+        <p>{{ method.summary }}</p>
+        <div class="formula">{{ method.formula|safe }}</div>
+        <ul class="tight">{% for name, rule in method.criteria %}<li><strong>{{ name }}:</strong> {{ rule }}</li>{% endfor %}</ul>
+      </div>
+    </details>
+  {% endfor %}
+  <details class="theory">
+    <summary>{{ hybrid.label }} — {{ hybrid.category }}</summary>
+    <div>
+      <p>{{ hybrid.summary }}</p>
+      <div class="formula">{{ hybrid.formula|safe }}</div>
+      <ul class="tight">{% for name, rule in hybrid.criteria %}<li><strong>{{ name }}:</strong> {{ rule }}</li>{% endfor %}</ul>
+    </div>
+  </details>
+  <details class="theory">
+    <summary>Seleção definitiva e validação</summary>
+    <div>
+      <p>Percorre o ranking híbrido e aceita a variável xⱼ se |r(xⱼ, xₖ)| &lt; 0,80 para toda xₖ já aceita e se VIF(xⱼ) ≤ 5 no conjunto
+        aceito; para quando atinge N variáveis. A validação usa regressão Ridge:</p>
+      <div class="formula">β̂ = argmin<sub>β</sub> { Σ(yᵢ − β₀ − Σⱼ βⱼxᵢⱼ)² + α·Σⱼ βⱼ² }, α = 1 &nbsp;·&nbsp; MAE = (1/n)Σ|yᵢ − ŷᵢ| &nbsp;·&nbsp; R² = 1 − Σ(yᵢ − ŷᵢ)² / Σ(yᵢ − ȳ)²</div>
+      <p>calculados apenas nos jogos de validação (fora da amostra).</p>
+    </div>
+  </details>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>4. Resultados para {{ frame.team_name }} · {{ target_meta.label }}</h2><span class="section-tag">TOP 5</span></div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Técnica</th><th>TOP 5</th></tr></thead>
+      <tbody>
+        {% for key, module in modules.items() %}
+          <tr><td><strong>{{ methods[key].short }}</strong></td><td>{% for f in analysis.results[key].top(5) %}{{ loop.index }}. {{ labels[f] }}{{ ' · ' if not loop.last }}{% endfor %}</td></tr>
+        {% endfor %}
+        <tr class="highlight"><td><strong>Híbrido</strong></td><td>{% for f in hybrid_table.index[:5] %}{{ loop.index }}. {{ labels[f] }}{{ ' · ' if not loop.last }}{% endfor %}</td></tr>
+        <tr class="highlight"><td><strong>Seleção definitiva</strong></td><td>{% for f in final.features %}{{ loop.index }}. {{ labels[f] }}{{ ' · ' if not loop.last }}{% endfor %}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  {% set ev = evaluation[-1] %}
+  <p>Fora da amostra, a seleção definitiva tem MAE de <strong>{{ ev.mae|num }} {{ target_meta.unit }}</strong> e R² de <strong>{{ ev.r2|num }}</strong>,
+    contra MAE de {{ evaluation[0].mae|num }} da referência sem variáveis. Rankings completos, TOP 3/5/10 e a comparação com cada
+    método estão na <a href="{{ url_for('feature_selection.explorer') }}?{{ fs.query() }}">seção 1</a>.</p>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>5. Limitações encontradas</h2><span class="section-tag">Leitura crítica</span></div>
+  <ul class="tight">
+    <li><strong>Amostra pequena:</strong> cerca de 70 jogos por time e mais de 20 candidatas — a razão observações/variáveis é baixa, os testes
+      perdem poder e os rankings oscilam entre reamostragens (ver estabilidade na seção 3).</li>
+    <li><strong>Previsibilidade baixa no próximo jogo:</strong> o R² fora da amostra fica perto de zero para muitos alvos; o desempenho de uma
+      partida depende de fatores ausentes da base (escalação, lesões, ritmo, viagens). A seleção indica o que mais ajuda, não garante previsões precisas.</li>
+    <li><strong>Modo explicativo:</strong> tentativas e aproveitamentos do mesmo jogo reconstroem o alvo quase por definição; R² alto ali não é capacidade de previsão.</li>
+    <li><strong>Temporada parcial</strong> (até 29/03/2026) e um único ano: as variáveis escolhidas devem ser revalidadas com mais dados.</li>
+    <li><strong>Pesos iguais no híbrido:</strong> métodos parecidos (Pearson e Spearman) contam duas vezes a mesma informação; o usuário pode desmarcar métodos.</li>
+    {% for key, method in methods.items() %}<li><strong>{{ method.short }}:</strong> {{ method.limitations[0] }}</li>{% endfor %}
+  </ul>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>6. Seleção de variáveis × redução de dimensionalidade</h2><span class="section-tag">Conceito</span></div>
+  <p><strong>Seleção de variáveis</strong> responde "quais das variáveis originais usar?" e devolve um subconjunto delas, que continua
+    interpretável e pode ser medido no futuro. <strong>Redução de dimensionalidade</strong> responde "como resumir as variáveis em menos
+    eixos?": a PCA cria componentes zₖ = Σⱼ wₖⱼxⱼ que misturam todas as originais. Ela ajuda contra a multicolinearidade, mas não
+    seleciona variáveis (todas continuam necessárias para calcular os componentes) e torna o modelo menos interpretável. Por
+    isso, neste projeto, a PCA não é usada como técnica de seleção.</p>
+</section>
+{% endblock %}
