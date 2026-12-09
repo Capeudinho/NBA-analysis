@@ -10,7 +10,7 @@
 <form class="controls" method="get">
   {{ fs.common(m, team_label="Time em destaque") }}
   {{ m.submit_fallback() }}
-  <p class="hint">O primeiro cálculo para cada alvo leva cerca de 15 s (30 times).</p>
+  <p class="hint">{% if cross.source == 'cache' %}Rankings dos 30 times pré-calculados.{% else %}Combinação calculada agora para os 30 times (pode levar alguns segundos).{% endif %}</p>
 </form>
 
 <section class="section">

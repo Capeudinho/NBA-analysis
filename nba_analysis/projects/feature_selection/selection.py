@@ -1,6 +1,7 @@
 """Runs the techniques for a team/target, builds the hybrid ranking, the final selection, the
 out-of-sample comparison, the stability study, the problem checklist and the cross-team view."""
 
+import json
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -13,15 +14,19 @@ from sklearn.linear_model import Lasso, Ridge
 
 from .dataset import team_choices
 from .methods import DEFAULT_HYBRID, FAST_METHODS, MODULES, hybrid
+from ... import config
 from ...formatting import number
 from .methods.base import MethodContext, temporal_cv
 from .preprocessing import build_pool, relevance, vif_table
-from .variables import REDUNDANCY_THRESHOLD, SIGNIFICANCE, VIF_MODERATE, VIF_SEVERE
+from .variables import DEFAULT_WINDOW, REDUNDANCY_THRESHOLD, SIGNIFICANCE, VIF_MODERATE, VIF_SEVERE
 
 EVAL_SPLITS = 4
 RIDGE_ALPHA = 1.0
 BOOTSTRAP = 25
 CURVE_MAX = 15
+STABILITY_TREES = 50
+# Precomputed 30-team rankings (see precompute.py): the cross-team page must not depend on host CPU.
+CROSS_TEAM_CACHE = config.BASE_DIR / "data" / "cache" / "feature_selection_cross_team.json"
 
 
 @dataclass
@@ -166,7 +171,8 @@ def stability(team, target, mode="next", window="5", top=5, resamples=BOOTSTRAP)
         Z = (Xb - Xb.mean()) / Xb.std(ddof=0).replace(0, 1)
         coef = pd.Series(np.abs(Lasso(alpha=alpha, max_iter=20000).fit(Z, yb).coef_), index=X.columns)
         counts["lasso"][coef[coef > 0].nlargest(top).index] += 1
-        forest = RandomForestRegressor(n_estimators=100, max_features=1 / 3, min_samples_leaf=3, random_state=b, n_jobs=-1)
+        forest = RandomForestRegressor(n_estimators=STABILITY_TREES, max_features=1 / 3, min_samples_leaf=3,
+                                       random_state=b, n_jobs=-1)
         importance = pd.Series(forest.fit(Xb, yb).feature_importances_, index=X.columns)
         counts["random_forest"][importance.nlargest(top).index] += 1
     table = pd.DataFrame({key: value / resamples * 100 for key, value in counts.items()})
@@ -299,17 +305,46 @@ def _team_top(team, target, mode, window, top):
     return team, list(table.index[:top]), analysis
 
 
-@lru_cache(maxsize=32)
-def cross_team(target, mode="next", window="5", top=5):
+def cache_key(target, mode, window, top):
+    return f"{target}|{mode}|{DEFAULT_WINDOW if mode == 'same' else window}|{top}"
+
+
+def compute_cross_team(target, mode="next", window="5", top=5):
+    """Hybrid TOP of every team (fast profile). About 15 s on 4 cores: slow hosts use the shipped cache."""
     teams = [code for code, _ in team_choices()]
     outputs = Parallel(n_jobs=-1, prefer="threads")(delayed(_team_top)(t, target, mode, window, top) for t in teams)
     tops = {team: features for team, features, _ in outputs}
-    labels = {}
-    for _, features, analysis in outputs:
-        for f in features:
-            labels[f] = analysis.label(f)
-    frequency = pd.Series([f for features in tops.values() for f in features]).value_counts()
-    return {"tops": tops, "frequency": frequency, "labels": labels, "teams": dict(team_choices())}
+    labels = {f: analysis.label(f) for _, features, analysis in outputs for f in features}
+    return {"tops": tops, "labels": labels}
+
+
+@lru_cache(maxsize=1)
+def _cross_team_cache():
+    try:
+        with open(CROSS_TEAM_CACHE, encoding="utf-8") as handle:
+            return json.load(handle).get("entries", {})
+    except (OSError, ValueError):
+        return {}
+
+
+@lru_cache(maxsize=32)
+def cross_team(target, mode="next", window="5", top=5):
+    entry = _cross_team_cache().get(cache_key(target, mode, window, top))
+    source = "cache"
+    if entry is None:
+        entry = compute_cross_team(target, mode, window, top)
+        source = "live"
+    tops = entry["tops"]
+    counts = pd.Series([f for features in tops.values() for f in features]).value_counts()
+    # Deterministic order: most frequent first, ties by label.
+    order = sorted(counts.index, key=lambda f: (-counts[f], entry["labels"][f]))
+    return {
+        "tops": tops,
+        "frequency": counts[order],
+        "labels": entry["labels"],
+        "teams": dict(team_choices()),
+        "source": source,
+    }
 
 
 def jaccard(a, b):
